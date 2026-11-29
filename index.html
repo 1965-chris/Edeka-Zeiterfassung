@@ -202,6 +202,19 @@ details summary{cursor:pointer;padding:6px 0}
 .chg{font-style:normal;color:var(--sonder);font-size:12px;margin-left:3px}
 .blk{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer}
 .blk:last-child{border-bottom:0}
+.dz{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer}
+.dz .d{min-width:70px;font-weight:600;white-space:nowrap}
+.dz .w{flex:1;min-width:0}
+.dz .w .n{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dz b{font-variant-numeric:tabular-nums}
+.dz.plan{color:var(--muted)}
+.dgrp{display:flex;justify-content:space-between;margin:16px 0 2px;font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.wkopf{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:18px 0 2px;cursor:pointer;font-size:15px}
+.wsum{font-size:12px;color:var(--muted);padding-bottom:4px;border-bottom:1px solid var(--line)}
+.stat.tap,.lnk,tr.tap{cursor:pointer}
+.stat.tap{box-shadow:inset 0 0 0 1px var(--line)}
+.lnk{text-decoration:underline dotted;text-underline-offset:3px}
+tr.tap td:last-child::after{content:' ›';color:var(--muted)}
 .blk.plan{color:var(--muted)}
 .log{padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
 .log:last-child{border-bottom:0}
@@ -237,7 +250,7 @@ details summary{cursor:pointer;padding:6px 0}
 
 <script>
 'use strict';
-const APP_VERSION = 'v2.24';
+const APP_VERSION = 'v2.25';
 const KEY = 'zeiterfassung-daten';
 
 /* ---------- Typen ---------- */
@@ -1172,6 +1185,56 @@ function blockListe(y,typ){
   return b.map(x=>{ const st = x.von>heute?(x.offen?'':'geplant') : x.bis<heute?'' : 'läuft';
     return `<div class="blk ${x.von>heute?'plan':''}" data-wk="${x.von}"><span>${x.von===x.bis?tagKurz(x.von):`${tagKurz(x.von)} – ${tagKurz(x.bis)}`}${st?` <span class="tag">${st}</span>`:''}${x.offen?` <span class="tag" style="background:none;color:var(--urlaub);box-shadow:inset 0 0 0 1.5px var(--urlaub)">U geplant</span>`:''}</span><b>${x.n} Tag${x.n>1?'e':''}</b></div>`; }).join('');
 }
+/* ---------- Auswertung im Detail: Schicht-Kachel oder Monat antippen ---------- */
+function tagZeile(k){
+  const e=S.days[k], heute=iso(new Date());
+  const h = (e.typ==='abbau' && (e.std==null||e.std==='')) ? abbauTag() : stunden(e);
+  const tp = e.typ==='arbeit' && S.settings.schichten.find(t=>t.von===e.von&&t.bis===e.bis);
+  const was = e.typ==='arbeit'
+    ? `${tp?esc(tp.name)+' ':''}${e.von?`<span class="${tp?'muted':''}">${e.von}–${e.bis}</span>${e.pause?` <span class="muted">· ${e.pause}′ P.</span>`:''}`:'Arbeit'}${zuschlagP(e)?` <span class="chip sonder">+${zuschlagP(e)}%</span>`:''}`
+    : `<span class="chip ${e.typ}">${TYPEN[e.typ].name}</span>`;
+  const nz=[e.notiz?esc(e.notiz):'', e.kommentar?'💬 '+esc(e.kommentar):''].filter(Boolean).join(' · ');
+  return `<div class="dz ${k>heute?'plan':''}" data-wk="${k}"><span class="d">${tagKurz(k)}</span><span class="w">${was}${nz?`<span class="n">${nz}</span>`:''}</span><b>${fmt(h)}</b></div>`;
+}
+function zeigeSheet(html){ edit=null; sheet.innerHTML=html; sheet.scrollTop=0; sheet.classList.add('open'); document.getElementById('sheetBg').classList.add('open'); }
+function schichtTage(y, sel){
+  return Object.keys(S.days).filter(k=>k.startsWith(y+'-') && S.days[k].typ==='arbeit').sort().filter(k=>{
+    const e=S.days[k], wd=parse(k).getDay();
+    if(sel==='__sa') return wd===6;
+    if(sel==='__so') return wd===0 || !!feiertag(k);
+    const t=S.settings.schichten.find(t=>t.von===e.von&&t.bis===e.bis);
+    return (t?t.name:'Sonstige')===sel;
+  });
+}
+function openSchicht(y, sel){
+  const tage=schichtTage(y,sel), heute=iso(new Date());
+  const titel = sel==='__sa'?'Samstage':sel==='__so'?'Sonn- und Feiertage':sel;
+  const std=tage.reduce((x,k)=>x+stunden(S.days[k]),0), offen=tage.filter(k=>k>heute).length;
+  const gr={}; tage.forEach(k=>{ const m=+k.slice(5,7)-1; (gr[m]=gr[m]||[]).push(k); });
+  const liste=Object.entries(gr).map(([m,l])=>`<div class="dgrp"><span>${MON[m]}</span><span>${l.length} Tag${l.length>1?'e':''}</span></div>${l.map(tagZeile).join('')}`).join('');
+  zeigeSheet(`<div class="nav" style="margin-bottom:4px"><b>👷 ${esc(titel)} ${y}</b><button class="iconbtn" data-act="close">✕</button></div>
+    <div class="muted">${tage.length} Tag${tage.length===1?'':'e'} · ${fmt(std)} Std.${offen?` · davon ${offen} geplant`:''}</div>
+    ${sel==='Sonstige'?`<div class="hint">„Sonstige“ = Schichten, deren Zeiten zu keiner deiner Schicht-Vorlagen passen.</div>`:''}
+    ${liste||'<div class="muted" style="margin-top:10px">Keine Tage.</div>'}
+    <div class="hint" style="margin-top:12px">Einen Tag antippen öffnet seine Woche.</div>`);
+}
+function openUeMonat(y, m){
+  const st=S.settings.startDatum?monday(parse(S.settings.startDatum)):null;
+  let mo=monday(new Date(y,m,1)); if(mo<new Date(y,m,1)) mo=addDays(mo,7);
+  let html='', summe=0, kAnf=null, kEnd=null;
+  for(; mo.getMonth()===m && mo.getFullYear()===y; mo=addDays(mo,7)){
+    if(st && mo<st) continue;
+    const w=wocheAnzeige(mo); if(!w.hat) continue;
+    const k0=konto(mo), k1=k0+w.kontoDiff; summe+=w.kontoDiff; if(kAnf==null) kAnf=k0; kEnd=k1;
+    const tage=[0,1,2,3,4,5,6].map(i=>iso(addDays(mo,i))).filter(s=>S.days[s]);
+    html+=`<div class="wkopf" data-wk="${iso(mo)}"><b>KW ${kw(mo)} · ${ddmm(mo)}–${ddmm(addDays(mo,6))}</b><b class="${w.kontoDiff>=0?'pos':'neg'}">${fmtS(w.kontoDiff)}</b></div>
+      <div class="wsum">Ist ${fmt(w.ist)} · Soll ${fmt(w.soll)} · Woche ${fmtS(w.diff)}${w.abbauTage?` · Ü-Abbau ${fmtS(-w.abbau)}`:''} · Konto danach <b>${fmtS(k1)}</b></div>
+      ${tage.map(tagZeile).join('')}`;
+  }
+  zeigeSheet(`<div class="nav" style="margin-bottom:4px"><b>⏱️ Überstunden ${MON[m]} ${y}</b><button class="iconbtn" data-act="close">✕</button></div>
+    ${html?`<div class="muted">Monat <b class="${summe>=0?'pos':'neg'}">${fmtS(summe)} Std.</b> · Konto ${fmtS(kAnf)} → <b>${fmtS(kEnd)}</b></div>${html}`:'<div class="muted">Keine Einträge in diesem Monat.</div>'}
+    <div class="hint" style="margin-top:12px">Eine Woche zählt zu dem Monat, in dem sie beginnt. Eine Woche oder einen Tag antippen öffnet die Woche.</div>`);
+}
 function renderAusw(){
   const y=curYear, heute=iso(new Date()), sT=S.settings.sollTag;
   setTitle('Auswertung', String(y));
@@ -1196,8 +1259,8 @@ function renderAusw(){
   }
   const startMo=addDays(monday(new Date(y-1,11,31)),7), endeMo=addDays(monday(new Date(y,11,31)),7);
   const kStart=konto(startMo), kEnde=konto(endeMo), kJetzt=konto(jetztMo), nowY=new Date().getFullYear();
-  const monRows = mon.map((v,m)=>v==null?'':`<tr class="${new Date(y,m,1)>new Date()?'muted':''}"><td>${MON[m]}</td><td class="${v>=0?'pos':'neg'}">${fmtS(v)}</td></tr>`).join('');
-  const schList = Object.entries(sch).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<div class="stat"><div class="v">${v}</div><div class="l">${esc(n)}</div></div>`).join('');
+  const monRows = mon.map((v,m)=>v==null?'':`<tr class="tap ${new Date(y,m,1)>new Date()?'muted':''}" data-uemon="${m}"><td>${MON[m]}</td><td class="${v>=0?'pos':'neg'}">${fmtS(v)}</td></tr>`).join('');
+  const schList = Object.entries(sch).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<div class="stat tap" data-sch="${esc(n)}"><div class="v">${v}</div><div class="l">${esc(n)}</div></div>`).join('');
   const logs=(S.log||[]).filter(x=>x.d.startsWith(y+'-')).sort((a,b)=>b.t-a.t);
   const veranstHTML = Object.keys(S.days).filter(k=>k.startsWith(y+'-')&&S.days[k].typ==='veranst').sort()
     .map(k=>`<div class="blk ${k>heute?'plan':''}" data-wk="${k}"><span>${tagKurz(k)}${k>heute?' <span class="tag">geplant</span>':''}</span><b style="font-weight:600">${esc(S.days[k].kommentar||'')}</b></div>`).join('');
@@ -1219,13 +1282,14 @@ function renderAusw(){
       <tr><td>Überstunden-Abbau</td><td>${c.abbau} Tag${c.abbau===1?'':'e'} (${fmt(c.abbau*abbauTag())} Std.)</td></tr>
     </tbody></table>
     ${c.abbau?`<div style="margin-top:8px">${blockListe(y,'abbau')}</div>`:''}
-    ${monRows?`<h2 style="margin-top:14px">Je Monat</h2><table><tbody>${monRows}</tbody></table>`:''}`, `${fmtS(y===nowY?kJetzt:kEnde)} Std.`, true)}
+    ${monRows?`<h2 style="margin-top:14px">Je Monat</h2><table><tbody>${monRows}</tbody></table><div class="hint">Einen Monat antippen zeigt seine Wochen und Tage.</div>`:''}`, `${fmtS(y===nowY?kJetzt:kEnde)} Std.`, true)}
   ${sec('a_su',`⭐ Sonderurlaub ${y}`, blockListe(y,'sonder'), c.sonder?c.sonder+' Tage':'')}
   ${sec('a_frei',`😌 Freie Tage ${y}`, freiHTML, c.frei+' Tage')}
   ${sec('a_krank',`🤒 Krank ${y}`, blockListe(y,'krank'), c.krank?c.krank+' Tage':'')}
   ${veranstHTML?sec('a_ver',`🥂 Betriebliche Veranstaltungen ${y}`, veranstHTML, c.veranst+(c.veranst===1?' Tag':' Tage')):''}
   ${sec('a_sch',`👷 Schichten ${y}`, `<div class="stats3">${schList||'<div class="muted">Keine Schichten.</div>'}</div>
-     <div class="muted" style="margin-top:8px">${c.arbeit} Arbeitstage · davon ${sa} Samstage${sofe?` · ${sofe} an Sonn-/Feiertagen`:''}</div>`, c.arbeit+' Tage')}
+     <div class="muted" style="margin-top:8px">${c.arbeit} Arbeitstage · davon ${sa?`<span class="lnk" data-sch="__sa">${sa} Samstage</span>`:'0 Samstage'}${sofe?` · <span class="lnk" data-sch="__so">${sofe} an Sonn-/Feiertagen</span>`:''}</div>
+     ${schList?`<div class="hint">Eine Kachel antippen zeigt die einzelnen Tage.${sch.Sonstige?' „Sonstige“ = Schichten, deren Zeiten zu keiner Schicht-Vorlage passen.':''}</div>`:''}`, c.arbeit+' Tage')}
   ${sec('a_log',`✎ Änderungen ${y}`, logs.length? logs.map(x=>logZeile(x,true)).join('') : '<div class="muted">Noch keine Änderungen. Ab jetzt wird jede Änderung an einem schon eingetragenen Tag mit Datum und Uhrzeit festgehalten.</div>', logs.length?String(logs.length):'')}
   `;
 }
@@ -1412,6 +1476,8 @@ const HILFE={
         ['Auswertung & Steuer-Check','Die Karten oben öffnen die Auswertung und den Steuer-Check für das gewählte Jahr. Zurück mit ✕ oben rechts.']],
   ausw:[['Was steht hier?','Urlaub, Überstunden, Sonderurlaub, freie Tage, Krankheit, Schichten und alle Änderungen des Jahres. Jeder Bereich lässt sich auf- und zuklappen.'],
         ['Antippen','Ein Zeitraum bei Urlaub, Sonderurlaub, Krank oder Ü-Abbau öffnet die passende Woche.'],
+        ['Tage im Detail','Bei „Schichten“ eine Kachel antippen (z. B. Früh oder Sonstige) – oder „Samstage“ bzw. „Sonn-/Feiertage“: Es öffnet sich eine Liste aller Tage mit Zeiten, Stunden und Kommentar. Bei „Überstunden → Je Monat“ einen Monat antippen: Jede Woche mit Ist, Soll, Ü-Abbau, Überstunden und Kontostand, darunter die Tage. Ein Tag in der Liste öffnet seine Woche.'],
+        ['Sonstige','Schichten, deren Zeiten zu keiner Schicht-Vorlage passen (Einstellungen → Schicht-Vorlagen).'],
         ['„geplant“','Grau mit „geplant“ = liegt noch in der Zukunft.'],
         ['Änderungen','Jede Änderung an einem schon eingetragenen Tag, mit Datum, Uhrzeit und wie viele Tage vorher. „kurzfristig“ = höchstens 3 Tage vorher. Mehrere Korrekturen innerhalb von 10 Minuten zählen als eine.']],
   steuer:[['Ergebnis','Schätzung für das Jahr: Einkommensteuer minus Lohnsteuer minus Vorauszahlungen = Nachzahlung oder Erstattung.'],
@@ -1619,6 +1685,7 @@ function syncSection(){
    Bei jeder neuen Version: APP_VERSION erhöhen, oben in VERSIONEN einen Eintrag ergänzen und in sw.js den CACHE-Namen anpassen. */
 const ENTWICKLER='Christian Mättig', PARTNER='Claude (Anthropic)';
 const VERSIONEN=[
+  {v:'2.25', d:'29.11.2026', t:['Auswertung: Schicht-Kachel antippen (z. B. Früh oder Sonstige) zeigt alle Tage mit Zeiten, Stunden und Kommentar – auch für Samstage und Sonn-/Feiertage','Auswertung: Monat bei „Überstunden → Je Monat“ antippen zeigt jede Woche mit Ist, Soll, Ü-Abbau, Überstunden und Kontostand, darunter die Tage','Ein Tag in diesen Listen öffnet direkt seine Woche']},
   {v:'2.24', d:'24.11.2026', t:['Der Kommentar kommt bei Schichten mit in die Notiz des Kalendertermins, z. B. „Spät · Baumberg · Inventur“']},
   {v:'2.23', d:'24.11.2026', t:['Neues Feld „Kommentar“ bei jedem Tag – bleibt nur in der App (z. B. Inventur)','Sonntag: Stunden zählen doppelt – Zuschlag 100 % wird bei neuen Einträgen vorgewählt','Neue Art „Veranstaltung“ für betriebliche Veranstaltungen ohne Stundenerfassung','Woche: Ü-Abbau-Tage zählen mit 7,50 Std. ins Ist, der Abzug vom Konto steht in einer eigenen Zeile – der Kontostand bleibt gleich','Hinweis „Neue Version ist da – Jetzt laden“, sobald es ein Update gibt']},
   {v:'2.22', d:'02.11.2026', t:['Neue Art „U geplant“ für Urlaub, der noch nicht genehmigt ist – zählt wie Urlaub, im Kalender als „U geplant“','Mehrere Einträge auf einmal löschen: „Mehrere Tage eintragen“ oder „Längeren Zeitraum“ → 🗑 Löschen']},
@@ -1881,7 +1948,9 @@ document.querySelector('.tabbar').addEventListener('click',ev=>{const b=ev.targe
 document.getElementById('sheetBg').addEventListener('click',closeSheet);
 
 const onClick=ev=>{
-  const t=ev.target.closest('[data-act],[data-edit],[data-go],[data-coll],[data-fart],[data-fday],[data-kaltyp],[data-tpldel],[data-month],[data-stkl],[data-wk],[data-popid],[data-aendadd],[data-aenddel],[data-kalmodus]'); if(!t) return;
+  const t=ev.target.closest('[data-act],[data-edit],[data-go],[data-coll],[data-fart],[data-fday],[data-kaltyp],[data-tpldel],[data-month],[data-stkl],[data-wk],[data-popid],[data-aendadd],[data-aenddel],[data-kalmodus],[data-sch],[data-uemon]'); if(!t) return;
+  if(t.dataset.sch) return openSchicht(curYear, t.dataset.sch);
+  if(t.dataset.uemon) return openUeMonat(curYear, +t.dataset.uemon);
   if(t.dataset.go){ tab=t.dataset.go; render(); scrollTo(0,0); return; }
   if(t.dataset.coll){ const id=t.dataset.coll, c=t.closest('.coll'), auf=!c.classList.contains('open'); UI[id]=auf; uiSave(); c.classList.toggle('open',auf); return; }
   if(t.dataset.fart){ fill.art = fill.art===t.dataset.fart?null:t.dataset.fart; return render(); }
@@ -2043,6 +2112,8 @@ app.addEventListener('change',ev=>{
 
 const sheet=document.getElementById('sheet');
 sheet.addEventListener('click',ev=>{
+  const wk=ev.target.closest('[data-wk]');
+  if(wk){ closeSheet(); curMon=monday(parse(wk.dataset.wk)); tab='woche'; render(); scrollTo(0,0); return; }
   const t=ev.target.closest('button'); if(!t) return;
   if(t.dataset.rtyp){ readRange(); rng.typ=t.dataset.rtyp; return drawRange(); }
   if(t.dataset.typ){ readSheet(); const vor=edit.typ; edit.typ=t.dataset.typ; if(edit.typ==='arbeit'&&edit.pause==null) edit.pause=30;

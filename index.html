@@ -212,6 +212,7 @@ details summary{cursor:pointer;padding:6px 0}
 .wkopf{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:18px 0 2px;cursor:pointer;font-size:15px}
 .wsum{font-size:12px;color:var(--muted);padding-bottom:4px;border-bottom:1px solid var(--line)}
 .stat.tap,.lnk,tr.tap{cursor:pointer}
+.backpill{display:inline-flex;align-items:center;margin:0 0 8px;border:0;border-radius:999px;padding:8px 14px;font-weight:700;font-size:14px;background:var(--accent);color:#fff}
 .stat.tap{box-shadow:inset 0 0 0 1px var(--line)}
 .lnk{text-decoration:underline dotted;text-underline-offset:3px}
 tr.tap td:last-child::after{content:' ›';color:var(--muted)}
@@ -250,7 +251,7 @@ tr.tap td:last-child::after{content:' ›';color:var(--muted)}
 
 <script>
 'use strict';
-const APP_VERSION = 'v2.25';
+const APP_VERSION = 'v2.26';
 const KEY = 'zeiterfassung-daten';
 
 /* ---------- Typen ---------- */
@@ -306,10 +307,11 @@ function load(){
   SNAP = snapshot();
 }
 /* UI-Zustand (aufgeklappte Bereiche) – nur Komfort */
-let UI={}; try{ UI=JSON.parse(localStorage.getItem('zeiterfassung-ui'))||{}; }catch(e){ UI={}; }
-function uiSave(){ try{ localStorage.setItem('zeiterfassung-ui',JSON.stringify(UI)); }catch(e){} }
-function sec(id,title,body,badge,offen){
-  const auf = UI[id]===undefined ? !!offen : !!UI[id];
+/* Auf-/zugeklappte Bereiche gelten nur, solange die App offen ist – beim Öffnen ist alles zu */
+let UI={}; try{ localStorage.removeItem('zeiterfassung-ui'); }catch(e){}
+function uiSave(){}
+function sec(id,title,body,badge){
+  const auf = !!UI[id];
   return `<div class="card coll ${auf?'open':''}" data-sec="${id}"><button class="coll-h" data-coll="${id}"><h2>${title}${badge?`<span class="badge">${badge}</span>`:''}</h2><span class="chev">›</span></button><div class="coll-b">${body}</div></div>`;
 }
 /* Tag setzen/löschen, meldet ob sich etwas geändert hat */
@@ -411,6 +413,7 @@ function monat(y,m){
 
 /* ---------- UI-Zustand ---------- */
 let renderTag='';
+let zurueck=null, aktSheet=null;
 let tab='start', curMon=monday(new Date()), curMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1), curYear=new Date().getFullYear();
 const app=document.getElementById('app');
 function toast(t,ms){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),ms||1800);}
@@ -444,7 +447,7 @@ function renderWoche(){
       <div class="h">${e?fmt(h):''}</div></div>`;
   }
   const saldoNeu = k + (w.hat?w.kontoDiff:0);
-  setNav(`<div class="card nav">
+  setNav(`${zurueck?`<button class="backpill" data-act="zurueck">‹ Zurück zur Auswertung</button>`:''}<div class="card nav">
     <button class="iconbtn" data-act="wprev">‹</button>
     <div style="text-align:center" data-act="wtoday"><b>KW ${kw(mo)}</b><small>${ddmm(mo)} – ${ddmm(so)}${so.getFullYear()}</small></div>
     <button class="iconbtn" data-act="wnext">›</button>
@@ -494,7 +497,7 @@ function openEdit(s){
   edit._s=s; drawSheet();
   document.getElementById('sheet').classList.add('open'); document.getElementById('sheetBg').classList.add('open');
 }
-function closeSheet(){ document.getElementById('sheet').classList.remove('open'); document.getElementById('sheetBg').classList.remove('open'); edit=null; }
+function closeSheet(){ document.getElementById('sheet').classList.remove('open'); document.getElementById('sheetBg').classList.remove('open'); edit=null; aktSheet=null; }
 function drawSheet(){
   const d=parse(edit._s), ft=feiertag(edit._s), ex=!!S.days[edit._s];
   const tb=Object.entries(TYPEN).map(([k,t])=>`<button data-typ="${k}" class="${edit.typ===k?'on':''}">${t.name}</button>`).join('');
@@ -1196,7 +1199,14 @@ function tagZeile(k){
   const nz=[e.notiz?esc(e.notiz):'', e.kommentar?'💬 '+esc(e.kommentar):''].filter(Boolean).join(' · ');
   return `<div class="dz ${k>heute?'plan':''}" data-wk="${k}"><span class="d">${tagKurz(k)}</span><span class="w">${was}${nz?`<span class="n">${nz}</span>`:''}</span><b>${fmt(h)}</b></div>`;
 }
-function zeigeSheet(html){ edit=null; sheet.innerHTML=html; sheet.scrollTop=0; sheet.classList.add('open'); document.getElementById('sheetBg').classList.add('open'); }
+function zeigeSheet(html, info){ edit=null; sheet.innerHTML=html; sheet.scrollTop=0; sheet.classList.add('open'); document.getElementById('sheetBg').classList.add('open'); aktSheet=info||null; }
+/* Zurück zur Auswertung: Stelle, offener Bereich und offene Liste werden gemerkt */
+function merkeZurueck(){ zurueck = tab==='ausw' ? {tab, jahr:curYear, y:scrollY, sheet: aktSheet ? {...aktSheet, top:sheet.scrollTop} : null} : null; }
+function geheZurueck(){
+  const z=zurueck; zurueck=null; if(!z) return;
+  tab=z.tab; curYear=z.jahr; render(); scrollTo(0,z.y);
+  if(z.sheet){ if(z.sheet.art==='sch') openSchicht(z.sheet.y,z.sheet.sel); else openUeMonat(z.sheet.y,z.sheet.m); sheet.scrollTop=z.sheet.top; }
+}
 function schichtTage(y, sel){
   return Object.keys(S.days).filter(k=>k.startsWith(y+'-') && S.days[k].typ==='arbeit').sort().filter(k=>{
     const e=S.days[k], wd=parse(k).getDay();
@@ -1216,7 +1226,7 @@ function openSchicht(y, sel){
     <div class="muted">${tage.length} Tag${tage.length===1?'':'e'} · ${fmt(std)} Std.${offen?` · davon ${offen} geplant`:''}</div>
     ${sel==='Sonstige'?`<div class="hint">„Sonstige“ = Schichten, deren Zeiten zu keiner deiner Schicht-Vorlagen passen.</div>`:''}
     ${liste||'<div class="muted" style="margin-top:10px">Keine Tage.</div>'}
-    <div class="hint" style="margin-top:12px">Einen Tag antippen öffnet seine Woche.</div>`);
+    <div class="hint" style="margin-top:12px">Einen Tag antippen öffnet seine Woche.</div>`, {art:'sch', y, sel});
 }
 function openUeMonat(y, m){
   const st=S.settings.startDatum?monday(parse(S.settings.startDatum)):null;
@@ -1233,7 +1243,7 @@ function openUeMonat(y, m){
   }
   zeigeSheet(`<div class="nav" style="margin-bottom:4px"><b>⏱️ Überstunden ${MON[m]} ${y}</b><button class="iconbtn" data-act="close">✕</button></div>
     ${html?`<div class="muted">Monat <b class="${summe>=0?'pos':'neg'}">${fmtS(summe)} Std.</b> · Konto ${fmtS(kAnf)} → <b>${fmtS(kEnd)}</b></div>${html}`:'<div class="muted">Keine Einträge in diesem Monat.</div>'}
-    <div class="hint" style="margin-top:12px">Eine Woche zählt zu dem Monat, in dem sie beginnt. Eine Woche oder einen Tag antippen öffnet die Woche.</div>`);
+    <div class="hint" style="margin-top:12px">Eine Woche zählt zu dem Monat, in dem sie beginnt. Eine Woche oder einen Tag antippen öffnet die Woche.</div>`, {art:'mon', y, m});
 }
 function renderAusw(){
   const y=curYear, heute=iso(new Date()), sT=S.settings.sollTag;
@@ -1465,6 +1475,7 @@ const HILFE={
          ['Sonntag','Sonntagsstunden zählen doppelt. Bei einem neuen Eintrag am Sonntag ist deshalb der Zuschlag 100 % schon vorgewählt – im Tag-Fenster lässt er sich ändern.'],
          ['Veranstaltung','Für betriebliche Veranstaltungen ohne Stundenerfassung (0 Std., zählt wie ein freier Tag). Was es war, unter Kommentar eintragen. Ist die Veranstaltung nach einer Schicht, den Tag als Arbeit lassen und sie nur als Kommentar notieren.'],
          ['Ü-Abbau','Ein Ü-Abbau-Tag zählt mit 7,50 Std. ins Ist der Woche. Unter den Zahlen oben steht, wie viel dafür vom Überstundenkonto abgeht.'],
+         ['‹ Zurück zur Auswertung','Erscheint, wenn du aus der Auswertung in eine Woche gesprungen bist – bringt dich an die gleiche Stelle der Auswertung zurück.'],
          ['✎ neben dem Wochentag','Dieser Tag wurde geändert, nachdem er schon eingetragen war. Im Tag-Fenster steht unten, wann und was geändert wurde.'],
          ['Zahlen oben','„Woche“ = Ist minus Soll dieser Woche (Ü-Abbau-Tage zählen mit 7,50 Std. mit), „Konto“ = Überstundenkonto einschließlich dieser Woche und abzüglich Ü-Abbau.'],
          ['Kalender','Ist der Abgleich an, sammelt der orange Balken oben die Änderungen. „Senden“ überträgt sie mit einem Sprung an den Kurzbefehl.']],
@@ -1474,7 +1485,8 @@ const HILFE={
   jahr:[['Monate','Eine Zeile antippen öffnet den Monat.'],
         ['Urlaubsanspruch','Weicht der Anspruch in einem Jahr ab (z. B. anteilig), unten eintragen.'],
         ['Auswertung & Steuer-Check','Die Karten oben öffnen die Auswertung und den Steuer-Check für das gewählte Jahr. Zurück mit ✕ oben rechts.']],
-  ausw:[['Was steht hier?','Urlaub, Überstunden, Sonderurlaub, freie Tage, Krankheit, Schichten und alle Änderungen des Jahres. Jeder Bereich lässt sich auf- und zuklappen.'],
+  ausw:[['Was steht hier?','Urlaub, Überstunden, Sonderurlaub, freie Tage, Krankheit, Schichten und alle Änderungen des Jahres. Jeder Bereich lässt sich auf- und zuklappen. Beim Öffnen der App (oder wenn sie länger als 5 Minuten nicht offen war) sind alle Bereiche wieder zu.'],
+        ['Zurück','Springst du aus der Auswertung in eine Woche, steht dort oben „‹ Zurück zur Auswertung“. Das bringt dich genau an die Stelle zurück – mit dem gleichen Bereich und, falls offen, der gleichen Liste.'],
         ['Antippen','Ein Zeitraum bei Urlaub, Sonderurlaub, Krank oder Ü-Abbau öffnet die passende Woche.'],
         ['Tage im Detail','Bei „Schichten“ eine Kachel antippen (z. B. Früh oder Sonstige) – oder „Samstage“ bzw. „Sonn-/Feiertage“: Es öffnet sich eine Liste aller Tage mit Zeiten, Stunden und Kommentar. Bei „Überstunden → Je Monat“ einen Monat antippen: Jede Woche mit Ist, Soll, Ü-Abbau, Überstunden und Kontostand, darunter die Tage. Ein Tag in der Liste öffnet seine Woche.'],
         ['Sonstige','Schichten, deren Zeiten zu keiner Schicht-Vorlage passen (Einstellungen → Schicht-Vorlagen).'],
@@ -1685,6 +1697,7 @@ function syncSection(){
    Bei jeder neuen Version: APP_VERSION erhöhen, oben in VERSIONEN einen Eintrag ergänzen und in sw.js den CACHE-Namen anpassen. */
 const ENTWICKLER='Christian Mättig', PARTNER='Claude (Anthropic)';
 const VERSIONEN=[
+  {v:'2.26', d:'29.11.2026', t:['Knopf „‹ Zurück zur Auswertung“: Nach dem Sprung in eine Woche geht es an die gleiche Stelle zurück, mit offenem Bereich und offener Liste','Beim Öffnen der App sind alle aufklappbaren Bereiche wieder zu – auch wenn die App länger als 5 Minuten nicht offen war']},
   {v:'2.25', d:'29.11.2026', t:['Auswertung: Schicht-Kachel antippen (z. B. Früh oder Sonstige) zeigt alle Tage mit Zeiten, Stunden und Kommentar – auch für Samstage und Sonn-/Feiertage','Auswertung: Monat bei „Überstunden → Je Monat“ antippen zeigt jede Woche mit Ist, Soll, Ü-Abbau, Überstunden und Kontostand, darunter die Tage','Ein Tag in diesen Listen öffnet direkt seine Woche']},
   {v:'2.24', d:'24.11.2026', t:['Der Kommentar kommt bei Schichten mit in die Notiz des Kalendertermins, z. B. „Spät · Baumberg · Inventur“']},
   {v:'2.23', d:'24.11.2026', t:['Neues Feld „Kommentar“ bei jedem Tag – bleibt nur in der App (z. B. Inventur)','Sonntag: Stunden zählen doppelt – Zuschlag 100 % wird bei neuen Einträgen vorgewählt','Neue Art „Veranstaltung“ für betriebliche Veranstaltungen ohne Stundenerfassung','Woche: Ü-Abbau-Tage zählen mit 7,50 Std. ins Ist, der Abzug vom Konto steht in einer eigenen Zeile – der Kontostand bleibt gleich','Hinweis „Neue Version ist da – Jetzt laden“, sobald es ein Update gibt']},
@@ -1923,7 +1936,7 @@ function setTitle(t,s){
 }
 document.getElementById('backBtn').addEventListener('click',()=>{ tab='jahr'; render(); scrollTo(0,0); });
 document.getElementById('helpBtn').addEventListener('click',()=>openHilfe());
-document.getElementById('setBtn').addEventListener('click',()=>{ tab = tab==='einst' ? 'start' : 'einst'; render(); scrollTo(0,0); });
+document.getElementById('setBtn').addEventListener('click',()=>{ zurueck=null; tab = tab==='einst' ? 'start' : 'einst'; render(); scrollTo(0,0); });
 document.getElementById('todayBtn').addEventListener('click',()=>{
   const n=new Date(); curMon=monday(n); curMonth=new Date(n.getFullYear(),n.getMonth(),1); curYear=n.getFullYear(); render(); scrollTo(0,0);
 });
@@ -1944,14 +1957,15 @@ function exportCSV(){
 }
 
 /* ---------- Events ---------- */
-document.querySelector('.tabbar').addEventListener('click',ev=>{const b=ev.target.closest('[data-tab]'); if(b){tab=b.dataset.tab; render(); scrollTo(0,0);}});
+document.querySelector('.tabbar').addEventListener('click',ev=>{const b=ev.target.closest('[data-tab]'); if(b){zurueck=null; tab=b.dataset.tab; render(); scrollTo(0,0);}});
 document.getElementById('sheetBg').addEventListener('click',closeSheet);
 
 const onClick=ev=>{
   const t=ev.target.closest('[data-act],[data-edit],[data-go],[data-coll],[data-fart],[data-fday],[data-kaltyp],[data-tpldel],[data-month],[data-stkl],[data-wk],[data-popid],[data-aendadd],[data-aenddel],[data-kalmodus],[data-sch],[data-uemon]'); if(!t) return;
   if(t.dataset.sch) return openSchicht(curYear, t.dataset.sch);
   if(t.dataset.uemon) return openUeMonat(curYear, +t.dataset.uemon);
-  if(t.dataset.go){ tab=t.dataset.go; render(); scrollTo(0,0); return; }
+  if(t.dataset.act==='zurueck') return geheZurueck();
+  if(t.dataset.go){ zurueck=null; tab=t.dataset.go; render(); scrollTo(0,0); return; }
   if(t.dataset.coll){ const id=t.dataset.coll, c=t.closest('.coll'), auf=!c.classList.contains('open'); UI[id]=auf; uiSave(); c.classList.toggle('open',auf); return; }
   if(t.dataset.fart){ fill.art = fill.art===t.dataset.fart?null:t.dataset.fart; return render(); }
   if(t.dataset.fday){ const s=t.dataset.fday; fill.days = fill.days.includes(s)?fill.days.filter(x=>x!==s):[...fill.days,s]; return render(); }
@@ -1960,7 +1974,7 @@ const onClick=ev=>{
     if(t.dataset.aendadd){ const w=t.dataset.aendadd; d[w].aend=d[w].aend||[]; const nm=curYear===new Date().getFullYear()?Math.min(12,new Date().getMonth()+2):1; d[w].aend.push({ab:nm,b:''}); }
     else { const [w,i]=t.dataset.aenddel.split(':'); d[w].aend.splice(+i,1); }
     save(); render(); scrollTo(0,y0); return; }
-  if(t.dataset.wk){ curMon=monday(parse(t.dataset.wk)); tab='woche'; render(); scrollTo(0,0); return; }
+  if(t.dataset.wk){ merkeZurueck(); curMon=monday(parse(t.dataset.wk)); tab='woche'; render(); scrollTo(0,0); return; }
   if(t.dataset.popid){ const it=fahrplan().find(x=>x.id===t.dataset.popid); if(it) showPop(it,true); return; }
   if(t.dataset.stkl){ const [w,k]=t.dataset.stkl.split(':'), d=stY(curYear,true).d, paar={3:5,4:4,5:3}; d[w].stkl=+k; d[w==='ich'?'p':'ich'].stkl=paar[k]; save(); const y0=scrollY; render(); scrollTo(0,y0); return; }
   if(t.dataset.edit) return openEdit(t.dataset.edit);
@@ -2113,7 +2127,7 @@ app.addEventListener('change',ev=>{
 const sheet=document.getElementById('sheet');
 sheet.addEventListener('click',ev=>{
   const wk=ev.target.closest('[data-wk]');
-  if(wk){ closeSheet(); curMon=monday(parse(wk.dataset.wk)); tab='woche'; render(); scrollTo(0,0); return; }
+  if(wk){ merkeZurueck(); closeSheet(); curMon=monday(parse(wk.dataset.wk)); tab='woche'; render(); scrollTo(0,0); return; }
   const t=ev.target.closest('button'); if(!t) return;
   if(t.dataset.rtyp){ readRange(); rng.typ=t.dataset.rtyp; return drawRange(); }
   if(t.dataset.typ){ readSheet(); const vor=edit.typ; edit.typ=t.dataset.typ; if(edit.typ==='arbeit'&&edit.pause==null) edit.pause=30;
@@ -2208,6 +2222,13 @@ async function updateCheck(){
 }
 document.getElementById('upbar').addEventListener('click',ev=>{ if(ev.target.id==='upLoad') location.reload(); });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') updateCheck(); });
+/* App länger als 5 Minuten weg (z. B. zum Homescreen gewischt) → wie neu geöffnet: alle Bereiche wieder zu */
+let verstecktSeit=0;
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden'){ verstecktSeit=Date.now(); return; }
+  if(verstecktSeit && Date.now()-verstecktSeit>5*60000){ zurueck=null; if(Object.values(UI).some(Boolean)){ UI={}; render(); scrollTo(0,0); } }
+  verstecktSeit=0;
+});
 setInterval(()=>{ if(document.visibilityState==='visible'){ upZuletzt=0; updateCheck(); } },30*60000);
 setTimeout(updateCheck,3000);
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});

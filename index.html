@@ -65,8 +65,6 @@ main{padding:0 16px 16px;max-width:640px;margin:0 auto}
 .chip.frei{background:var(--frei)} .chip.sonder{background:var(--sonder)} .chip.abbau{background:var(--abbau)}
 .chip.ugeplant{background:transparent;color:var(--urlaub);box-shadow:inset 0 0 0 1.5px var(--urlaub)}
 .chip.veranst{background:var(--veranst)}
-.abzug{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card);border-radius:12px;padding:10px 14px;margin:8px 0 0;font-size:14px}
-.abzug b{color:var(--minus);font-size:16px}
 .chip.ghost{background:transparent;color:var(--muted);border:1px dashed var(--line)}
 .hol{font-size:11px;color:var(--feiertag)}
 .row{display:flex;gap:8px;flex-wrap:wrap}
@@ -251,7 +249,7 @@ tr.tap td:last-child::after{content:' ›';color:var(--muted)}
 
 <script>
 'use strict';
-const APP_VERSION = 'v2.26';
+const APP_VERSION = 'v2.27';
 const KEY = 'zeiterfassung-daten';
 
 /* ---------- Typen ---------- */
@@ -377,16 +375,7 @@ function woche(mo){
   for(let i=0;i<7;i++){ const e=S.days[iso(addDays(mo,i))]; if(e){hat=true; ist+=stunden(e);} }
   return {ist, soll:S.settings.wochenSoll, diff:ist-S.settings.wochenSoll, hat};
 }
-/* Ü-Abbau: ein Tag = Wochensoll ÷ Arbeitstage pro Woche (37,5 ÷ 5 = 7,5 Std.) */
-const abbauTag = () => num(S.settings.wochenSoll) / Math.min(6,Math.max(1,num(S.settings.tageWoche)||5));
-/* Nur für die Anzeige: Ü-Abbau-Tage zählen mit 7,5 Std. ins Ist, der Abzug steht extra.
-   Ist + Abbau − Soll − Abbau = Ist − Soll → das Konto ändert sich dadurch nicht. */
-function wocheAnzeige(mo){
-  const w=woche(mo); let n=0;
-  for(let i=0;i<7;i++){ const e=S.days[iso(addDays(mo,i))]; if(e && e.typ==='abbau' && (e.std==null || e.std==='')) n++; }
-  const a=n*abbauTag();
-  return {...w, ist:w.ist+a, diff:w.diff+a, abbauTage:n, abbau:a, kontoDiff:w.diff};
-}
+/* Ü-Abbau: Tag ohne Stunden – fehlt am Wochensoll und wird von den Überstunden abgebaut */
 /* Sonntag: Stunden zählen doppelt (Zuschlag 100 %) – als Vorschlag beim Eintragen */
 const sonntag = s => parse(s).getDay()===0;
 /* Überstundenkonto: Startsaldo + Summe aller abgeschlossenen Wochen mit Einträgen */
@@ -428,13 +417,13 @@ function render(){
 
 /* ---------- Woche ---------- */
 function renderWoche(){
-  const mo=curMon, so=addDays(mo,6), w=wocheAnzeige(mo), k=konto(mo), today=iso(new Date()), aT=abbauTag();
+  const mo=curMon, so=addDays(mo,6), w=woche(mo), k=konto(mo), today=iso(new Date());
   const istAktuell = mo.getTime()===monday(new Date()).getTime(), chg=geaendert();
   setTitle('Woche', `KW ${kw(mo)} · ${ddmm(mo)}–${ddmm(so)}${so.getFullYear()}`);
   let rows='';
   for(let i=0;i<7;i++){
     const d=addDays(mo,i), s=iso(d), e=S.days[s], ft=feiertag(s);
-    const h = (e && e.typ==='abbau' && (e.std==null||e.std==='')) ? aT : stunden(e);
+    const h = stunden(e);
     const nz = e ? [e.notiz?esc(e.notiz):'', e.kommentar?'💬 '+esc(e.kommentar):''].filter(Boolean).join(' · ') : '';
     let mid;
     if(!e) mid=`<span class="chip ghost">leer</span>`;
@@ -446,7 +435,7 @@ function renderWoche(){
       <div class="m">${mid}${ft?`<div class="hol">🎉 ${ft}</div>`:''}${nz?`<div class="n">${nz}</div>`:''}</div>
       <div class="h">${e?fmt(h):''}</div></div>`;
   }
-  const saldoNeu = k + (w.hat?w.kontoDiff:0);
+  const saldoNeu = k + (w.hat?w.diff:0);
   setNav(`${zurueck?`<button class="backpill" data-act="zurueck">‹ Zurück zur Auswertung</button>`:''}<div class="card nav">
     <button class="iconbtn" data-act="wprev">‹</button>
     <div style="text-align:center" data-act="wtoday"><b>KW ${kw(mo)}</b><small>${ddmm(mo)} – ${ddmm(so)}${so.getFullYear()}</small></div>
@@ -459,7 +448,6 @@ function renderWoche(){
     <div class="stat"><div class="v ${w.diff>=0?'pos':'neg'}">${fmtS(w.diff)}</div><div class="l">Woche</div></div>
     <div class="stat"><div class="v ${saldoNeu>=0?'pos':'neg'}">${fmtS(saldoNeu)}</div><div class="l">Konto</div></div>
   </div>
-  ${w.abbauTage?`<div class="abzug"><span>⏱️ Ü-Abbau · ${w.abbauTage} Tag${w.abbauTage>1?'e':''} × ${fmt(aT)} Std.<br><span class="muted" style="font-size:12px">${fmtS(w.diff)} Woche ${fmtS(-w.abbau)} Ü-Abbau = ${fmtS(w.kontoDiff)} aufs Konto</span></span><b>${fmtS(-w.abbau)}</b></div>`:''}
   <div class="card">${rows}</div>
   ${fillCard(mo)}`;
 }
@@ -520,7 +508,7 @@ function drawSheet(){
     body=`<label class="f">Stunden manuell</label><input inputmode="decimal" id="eStd" value="${edit.std!=null?fmt(edit.std):''}" placeholder="Standard ${fmt(S.settings.sollTag)}">
     <div class="calc" id="eCalc">Gutschrift ${fmt(stunden(edit))} Std.</div>`;
   } else if(edit.typ==='abbau'){
-    body=`<div class="calc">${fmt(abbauTag())} Std.<br><span style="font-weight:600">werden vom Überstundenkonto abgezogen</span></div>`;
+    body=`<div class="calc">0,00 Std. · fehlt am Wochensoll<br><span style="font-weight:600">wird von den Überstunden abgebaut</span></div>`;
   } else if(edit.typ==='veranst'){
     body=`<div class="calc">Betriebliche Veranstaltung<br><span style="font-weight:600">ohne Stundenerfassung · 0,00 Std.</span></div>
     <div class="hint">Was es war, z. B. „Weihnachtsfeier“, unten bei Kommentar eintragen. Ist die Veranstaltung nach einer Schicht, den Tag als Arbeit lassen und sie nur als Kommentar notieren.</div>`;
@@ -868,7 +856,7 @@ function renderStart(){
   for(let i=1;i<=21&&n<5;i++){ const d=addDays(heute,i), s=iso(d), x=S.days[s]; if(!x) continue; n++;
     nx+=`<div class="nx" data-edit="${s}"><b>${i===1?'Morgen':WT[d.getDay()]+' '+ddmm(d)}</b><span style="flex:1;text-align:right">${eintragText(x)}${x.notiz?` <span class="muted">· ${esc(x.notiz)}</span>`:''}${x.kommentar?` <span class="muted">· 💬 ${esc(x.kommentar)}</span>`:''}</span></div>`; }
   // Kennzahlen
-  const mo=monday(heute), w=wocheAnzeige(mo), kt=konto(mo);
+  const mo=monday(heute), w=woche(mo), kt=konto(mo);
   const y=heute.getFullYear(); S.urlaubJahr=S.urlaubJahr||{};
   const ans = S.urlaubJahr[y]!=null && S.urlaubJahr[y]!=='' ? num(S.urlaubJahr[y]) : num(S.settings.urlaubAnspruch);
   let urlaub=0; for(const [k,x] of Object.entries(S.days)) if(k.startsWith(y+'-') && istUrlaub(x)) urlaub++;
@@ -1191,7 +1179,7 @@ function blockListe(y,typ){
 /* ---------- Auswertung im Detail: Schicht-Kachel oder Monat antippen ---------- */
 function tagZeile(k){
   const e=S.days[k], heute=iso(new Date());
-  const h = (e.typ==='abbau' && (e.std==null||e.std==='')) ? abbauTag() : stunden(e);
+  const h = stunden(e);
   const tp = e.typ==='arbeit' && S.settings.schichten.find(t=>t.von===e.von&&t.bis===e.bis);
   const was = e.typ==='arbeit'
     ? `${tp?esc(tp.name)+' ':''}${e.von?`<span class="${tp?'muted':''}">${e.von}–${e.bis}</span>${e.pause?` <span class="muted">· ${e.pause}′ P.</span>`:''}`:'Arbeit'}${zuschlagP(e)?` <span class="chip sonder">+${zuschlagP(e)}%</span>`:''}`
@@ -1234,11 +1222,11 @@ function openUeMonat(y, m){
   let html='', summe=0, kAnf=null, kEnd=null;
   for(; mo.getMonth()===m && mo.getFullYear()===y; mo=addDays(mo,7)){
     if(st && mo<st) continue;
-    const w=wocheAnzeige(mo); if(!w.hat) continue;
-    const k0=konto(mo), k1=k0+w.kontoDiff; summe+=w.kontoDiff; if(kAnf==null) kAnf=k0; kEnd=k1;
+    const w=woche(mo); if(!w.hat) continue;
+    const k0=konto(mo), k1=k0+w.diff; summe+=w.diff; if(kAnf==null) kAnf=k0; kEnd=k1;
     const tage=[0,1,2,3,4,5,6].map(i=>iso(addDays(mo,i))).filter(s=>S.days[s]);
-    html+=`<div class="wkopf" data-wk="${iso(mo)}"><b>KW ${kw(mo)} · ${ddmm(mo)}–${ddmm(addDays(mo,6))}</b><b class="${w.kontoDiff>=0?'pos':'neg'}">${fmtS(w.kontoDiff)}</b></div>
-      <div class="wsum">Ist ${fmt(w.ist)} · Soll ${fmt(w.soll)} · Woche ${fmtS(w.diff)}${w.abbauTage?` · Ü-Abbau ${fmtS(-w.abbau)}`:''} · Konto danach <b>${fmtS(k1)}</b></div>
+    html+=`<div class="wkopf" data-wk="${iso(mo)}"><b>KW ${kw(mo)} · ${ddmm(mo)}–${ddmm(addDays(mo,6))}</b><b class="${w.diff>=0?'pos':'neg'}">${fmtS(w.diff)}</b></div>
+      <div class="wsum">Ist ${fmt(w.ist)} · Soll ${fmt(w.soll)} · Konto danach <b>${fmtS(k1)}</b></div>
       ${tage.map(tagZeile).join('')}`;
   }
   zeigeSheet(`<div class="nav" style="margin-bottom:4px"><b>⏱️ Überstunden ${MON[m]} ${y}</b><button class="iconbtn" data-act="close">✕</button></div>
@@ -1289,7 +1277,7 @@ function renderAusw(){
       <tr><td>Stand 1. Januar</td><td>${fmtS(kStart)} Std.</td></tr>
       ${y===nowY?`<tr><td>Stand heute</td><td class="${kJetzt>=0?'pos':'neg'}"><b>${fmtS(kJetzt)} Std.</b></td></tr>`:''}
       <tr><td>${y>=nowY?'Prognose 31.12.':'Stand 31.12.'}</td><td>${fmtS(kEnde)} Std.</td></tr>
-      <tr><td>Überstunden-Abbau</td><td>${c.abbau} Tag${c.abbau===1?'':'e'} (${fmt(c.abbau*abbauTag())} Std.)</td></tr>
+      <tr><td>Überstunden-Abbau</td><td>${c.abbau} Tag${c.abbau===1?'':'e'}</td></tr>
     </tbody></table>
     ${c.abbau?`<div style="margin-top:8px">${blockListe(y,'abbau')}</div>`:''}
     ${monRows?`<h2 style="margin-top:14px">Je Monat</h2><table><tbody>${monRows}</tbody></table><div class="hint">Einen Monat antippen zeigt seine Wochen und Tage.</div>`:''}`, `${fmtS(y===nowY?kJetzt:kEnde)} Std.`, true)}
@@ -1474,10 +1462,10 @@ const HILFE={
          ['Kommentar','Im Tag-Fenster unter „Kommentar“ eine zusätzliche Notiz, z. B. „Inventur“. Sie steht in der Woche mit 💬 und bei Schichten auch in der Notiz des Kalendertermins (z. B. „Spät · Baumberg · Inventur“). „Bemerkung / Ort“ bleibt für den Ort, z. B. Baumberg.'],
          ['Sonntag','Sonntagsstunden zählen doppelt. Bei einem neuen Eintrag am Sonntag ist deshalb der Zuschlag 100 % schon vorgewählt – im Tag-Fenster lässt er sich ändern.'],
          ['Veranstaltung','Für betriebliche Veranstaltungen ohne Stundenerfassung (0 Std., zählt wie ein freier Tag). Was es war, unter Kommentar eintragen. Ist die Veranstaltung nach einer Schicht, den Tag als Arbeit lassen und sie nur als Kommentar notieren.'],
-         ['Ü-Abbau','Ein Ü-Abbau-Tag zählt mit 7,50 Std. ins Ist der Woche. Unter den Zahlen oben steht, wie viel dafür vom Überstundenkonto abgeht.'],
+         ['Ü-Abbau','Ein Ü-Abbau-Tag wird ohne Stunden eingetragen (0,00). Die Stunden fehlen am Wochensoll und werden von deinen Überstunden abgebaut.'],
          ['‹ Zurück zur Auswertung','Erscheint, wenn du aus der Auswertung in eine Woche gesprungen bist – bringt dich an die gleiche Stelle der Auswertung zurück.'],
          ['✎ neben dem Wochentag','Dieser Tag wurde geändert, nachdem er schon eingetragen war. Im Tag-Fenster steht unten, wann und was geändert wurde.'],
-         ['Zahlen oben','„Woche“ = Ist minus Soll dieser Woche (Ü-Abbau-Tage zählen mit 7,50 Std. mit), „Konto“ = Überstundenkonto einschließlich dieser Woche und abzüglich Ü-Abbau.'],
+         ['Zahlen oben','„Woche“ = Ist minus Soll dieser Woche, „Konto“ = Überstundenkonto einschließlich dieser Woche.'],
          ['Kalender','Ist der Abgleich an, sammelt der orange Balken oben die Änderungen. „Senden“ überträgt sie mit einem Sprung an den Kurzbefehl.']],
   monat:[['Lohn','Brutto und Netto vom Lohnzettel eintragen. Urlaubs- oder Weihnachtsgeld unter „Sonderzahlung“ mit Brutto und Netto.'],
          ['Gehaltsänderung','Ändert sich das Gehalt zum Monatsanfang: im ersten Monat mit neuem Gehalt eintragen und „Auf Folgemonate übertragen“ tippen.'],
@@ -1697,6 +1685,7 @@ function syncSection(){
    Bei jeder neuen Version: APP_VERSION erhöhen, oben in VERSIONEN einen Eintrag ergänzen und in sw.js den CACHE-Namen anpassen. */
 const ENTWICKLER='Christian Mättig', PARTNER='Claude (Anthropic)';
 const VERSIONEN=[
+  {v:'2.27', d:'16.12.2026', t:['Ü-Abbau wieder einfach: Der Tag zählt 0,00 Std., fehlt am Wochensoll und wird von den Überstunden abgebaut – ohne Extra-Zeile. Der Kontostand bleibt gleich.']},
   {v:'2.26', d:'29.11.2026', t:['Knopf „‹ Zurück zur Auswertung“: Nach dem Sprung in eine Woche geht es an die gleiche Stelle zurück, mit offenem Bereich und offener Liste','Beim Öffnen der App sind alle aufklappbaren Bereiche wieder zu – auch wenn die App länger als 5 Minuten nicht offen war']},
   {v:'2.25', d:'29.11.2026', t:['Auswertung: Schicht-Kachel antippen (z. B. Früh oder Sonstige) zeigt alle Tage mit Zeiten, Stunden und Kommentar – auch für Samstage und Sonn-/Feiertage','Auswertung: Monat bei „Überstunden → Je Monat“ antippen zeigt jede Woche mit Ist, Soll, Ü-Abbau, Überstunden und Kontostand, darunter die Tage','Ein Tag in diesen Listen öffnet direkt seine Woche']},
   {v:'2.24', d:'24.11.2026', t:['Der Kommentar kommt bei Schichten mit in die Notiz des Kalendertermins, z. B. „Spät · Baumberg · Inventur“']},

@@ -249,7 +249,7 @@ tr.tap td:last-child::after{content:' ›';color:var(--muted)}
 
 <script>
 'use strict';
-const APP_VERSION = 'v2.27';
+const APP_VERSION = 'v2.28';
 const KEY = 'zeiterfassung-daten';
 
 /* ---------- Typen ---------- */
@@ -786,6 +786,14 @@ function freiCounter(){
   }
   return '';
 }
+/* Überstunden-Stand: bis Ende letzter Woche (wie „Stand heute“ in der Auswertung), dazu der Stand nach dieser Woche */
+function ueberstundenCounter(){
+  const now=new Date(), heute=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const mo=monday(heute), kt=konto(mo), w=woche(mo);
+  return `<div class="card cd dash" data-act="ueinfo"><div class="ic">⏱️</div>
+    <div class="tx"><b>Überstunden</b><div class="muted">Stand Ende KW ${kw(addDays(mo,-7))}${w.hat?` · nach dieser Woche ${fmtS(kt+w.diff)}`:''}</div></div>
+    <div class="num"><b class="${kt>=0?'pos':'neg'}">${fmtS(kt)}</b><span>Std.</span></div></div>`;
+}
 function urlaubCounter(){
   const now=new Date(), heute=new Date(now.getFullYear(),now.getMonth(),now.getDate());
   const block=(start)=>{ // zusammenhängender Urlaub ab start
@@ -839,7 +847,7 @@ function uhrStellen(){
   document.querySelectorAll('.suM').forEach(el=>set(el,31*Math.sin(aM),-31*Math.cos(aM)));
   document.querySelectorAll('.suT').forEach(el=>el.textContent=`${pad(h)}:${pad(m)}`);
 }
-function countersPage(){ return freiCounter() + urlaubCounter() + counterHero(); }
+function countersPage(){ return freiCounter() + ueberstundenCounter() + urlaubCounter() + counterHero(); }
 let startPage=0;
 function eintragText(e){
   if(!e) return '<span class="muted">kein Eintrag</span>';
@@ -1451,7 +1459,8 @@ function setErledigt(id,an){ S.erinn=S.erinn||{}; const z=S.erinn[id]=S.erinn[id
 /* ---------- Hilfe (❓ oben rechts) ---------- */
 const SEITE={start:'Start',woche:'Woche',monat:'Monat',jahr:'Jahr',ausw:'Auswertung',steuer:'Steuer-Check',rente:'Rente',einst:'Einstellungen'};
 const HILFE={
-  start:[['Countdown','Die drei Zähler zeigen den nächsten freien Wochentag, den nächsten Urlaub (nur wenn einer eingetragen ist) und die Tage bis zur Rente.'],
+  start:[['Countdown','Die Zähler zeigen den nächsten freien Wochentag, deine Überstunden, den nächsten Urlaub (nur wenn einer eingetragen ist) und die Tage bis zur Rente.'],
+         ['Überstunden','Die große Zahl ist dein Stand bis Ende letzter Woche – genau wie „Stand heute“ in der Auswertung. Daneben steht, wie es nach dieser Woche aussieht, wenn alles so bleibt wie eingetragen. Antippen öffnet die Überstunden in der Auswertung.'],
          ['≈ Arbeitstage','Eingetragene Tage zählen genau. Für Tage ohne Eintrag rechnet die App mit 5 Arbeitstagen pro Woche, ohne Feiertage und abzüglich deines noch nicht eingetragenen Urlaubs. Die Zahl sinkt mit jedem Arbeitstag um 1 und ändert sich sonst nur, wenn eine Woche anders aussieht als geplant (z. B. ein zusätzlicher freier Tag). Antippen zeigt die Rechnung je Jahr und die Annahmen.'],
          ['Übersicht','Nach links wischen: heute, Woche, Überstundenkonto, Resturlaub und die nächsten Einträge. Eine Karte antippen öffnet den passenden Bereich.'],
          ['Hinweise','Wird ein Schritt im Renten-Fahrplan fällig oder ist ein Backup dran, erscheint beim Öffnen der App ein Hinweisfenster.']],
@@ -1685,6 +1694,7 @@ function syncSection(){
    Bei jeder neuen Version: APP_VERSION erhöhen, oben in VERSIONEN einen Eintrag ergänzen und in sw.js den CACHE-Namen anpassen. */
 const ENTWICKLER='Christian Mättig', PARTNER='Claude (Anthropic)';
 const VERSIONEN=[
+  {v:'2.28', d:'19.12.2026', t:['Startseite: neue Karte „Überstunden“ zwischen nächstem freien Tag und nächstem Urlaub – Stand bis Ende letzter Woche und nach dieser Woche. Antippen öffnet die Überstunden in der Auswertung.']},
   {v:'2.27', d:'16.12.2026', t:['Ü-Abbau wieder einfach: Der Tag zählt 0,00 Std., fehlt am Wochensoll und wird von den Überstunden abgebaut – ohne Extra-Zeile. Der Kontostand bleibt gleich.']},
   {v:'2.26', d:'29.11.2026', t:['Knopf „‹ Zurück zur Auswertung“: Nach dem Sprung in eine Woche geht es an die gleiche Stelle zurück, mit offenem Bereich und offener Liste','Beim Öffnen der App sind alle aufklappbaren Bereiche wieder zu – auch wenn die App länger als 5 Minuten nicht offen war']},
   {v:'2.25', d:'29.11.2026', t:['Auswertung: Schicht-Kachel antippen (z. B. Früh oder Sonstige) zeigt alle Tage mit Zeiten, Stunden und Kommentar – auch für Samstage und Sonn-/Feiertage','Auswertung: Monat bei „Überstunden → Je Monat“ antippen zeigt jede Woche mit Ist, Soll, Ü-Abbau, Überstunden und Kontostand, darunter die Tage','Ein Tag in diesen Listen öffnet direkt seine Woche']},
@@ -2035,6 +2045,8 @@ const onClick=ev=>{
     case 'wertecopy': copyText(wertePrompt()); return;
     case 'info': openInfo(); return;
     case 'atinfo': openArbeitstage(); return;
+    case 'ueinfo': { zurueck=null; tab='ausw'; curYear=new Date().getFullYear(); UI.a_ue=true; render();
+      const el=document.querySelector('[data-sec="a_ue"]'); if(el) el.scrollIntoView({block:'start'}); else scrollTo(0,0); return; }
     case 'syncnow': syncJetzt(true); return;
     case 'syncverbinden': syVerbinden(); return;
     case 'synctrennen': if(confirm('Synchronisation auf diesem Gerät trennen? Die Daten hier und auf GitHub bleiben erhalten, der Schlüssel wird von diesem Gerät gelöscht.')){ SY={owner:SY.owner, repo:SY.repo, name:SY.name}; sySave(); render(); toast('Getrennt'); } return;

@@ -249,7 +249,7 @@ tr.tap td:last-child::after{content:' ›';color:var(--muted)}
 
 <script>
 'use strict';
-const APP_VERSION = 'v2.28';
+const APP_VERSION = 'v2.29';
 const KEY = 'zeiterfassung-daten';
 
 /* ---------- Typen ---------- */
@@ -786,13 +786,29 @@ function freiCounter(){
   }
   return '';
 }
-/* Überstunden-Stand: bis Ende letzter Woche (wie „Stand heute“ in der Auswertung), dazu der Stand nach dieser Woche */
+/* Überstunden taggenau – Stand bis einschließlich gestern.
+   Abgeschlossene Wochen wie immer; in der laufenden Woche wird das Wochensoll gleichmäßig auf die
+   Soll-Tage verteilt (Mo–Sa ohne Frei und Veranstaltung, z. B. 5 × 7,50). Am Wochenende ergibt das
+   genau dasselbe wie die Wochenrechnung. */
+function kontoBisGestern(){
+  const n=new Date(), heute=new Date(n.getFullYear(),n.getMonth(),n.getDate()), mo=monday(heute);
+  const k=konto(mo), w=woche(mo), start=S.settings.startDatum || Object.keys(S.days).sort()[0];
+  if(!w.hat || !start || mo<monday(parse(start))) return k;
+  const sollTag=[0,1,2,3,4,5].map(i=>{ const e=S.days[iso(addDays(mo,i))]; return !(e && (e.typ==='frei'||e.typ==='veranst')); });
+  const nSoll=sollTag.filter(Boolean).length, proTag=num(w.soll)/(nSoll||6);
+  let ist=0, soll=0;
+  for(let i=0, bis=(heute.getDay()+6)%7; i<bis; i++){
+    ist+=stunden(S.days[iso(addDays(mo,i))]);
+    if(i<6 && (sollTag[i] || !nSoll)) soll+=proTag;
+  }
+  return k+ist-soll;
+}
 function ueberstundenCounter(){
-  const now=new Date(), heute=new Date(now.getFullYear(),now.getMonth(),now.getDate());
-  const mo=monday(heute), kt=konto(mo), w=woche(mo);
+  const now=new Date(), heute=new Date(now.getFullYear(),now.getMonth(),now.getDate()), gestern=addDays(heute,-1);
+  const mo=monday(heute), w=woche(mo), kg=kontoBisGestern();
   return `<div class="card cd dash" data-act="ueinfo"><div class="ic">⏱️</div>
-    <div class="tx"><b>Überstunden</b><div class="muted">Stand Ende KW ${kw(addDays(mo,-7))}${w.hat?` · nach dieser Woche ${fmtS(kt+w.diff)}`:''}</div></div>
-    <div class="num"><b class="${kt>=0?'pos':'neg'}">${fmtS(kt)}</b><span>Std.</span></div></div>`;
+    <div class="tx"><b>Überstunden</b><div class="muted">Stand bis gestern, ${WT[gestern.getDay()]} ${ddmm(gestern)}${w.hat?` · Ende der Woche ${fmtS(konto(mo)+w.diff)}`:''}</div></div>
+    <div class="num"><b class="${kg>=0?'pos':'neg'}">${fmtS(kg)}</b><span>Std.</span></div></div>`;
 }
 function urlaubCounter(){
   const now=new Date(), heute=new Date(now.getFullYear(),now.getMonth(),now.getDate());
@@ -864,7 +880,7 @@ function renderStart(){
   for(let i=1;i<=21&&n<5;i++){ const d=addDays(heute,i), s=iso(d), x=S.days[s]; if(!x) continue; n++;
     nx+=`<div class="nx" data-edit="${s}"><b>${i===1?'Morgen':WT[d.getDay()]+' '+ddmm(d)}</b><span style="flex:1;text-align:right">${eintragText(x)}${x.notiz?` <span class="muted">· ${esc(x.notiz)}</span>`:''}${x.kommentar?` <span class="muted">· 💬 ${esc(x.kommentar)}</span>`:''}</span></div>`; }
   // Kennzahlen
-  const mo=monday(heute), w=woche(mo), kt=konto(mo);
+  const mo=monday(heute), w=woche(mo), kt=kontoBisGestern();
   const y=heute.getFullYear(); S.urlaubJahr=S.urlaubJahr||{};
   const ans = S.urlaubJahr[y]!=null && S.urlaubJahr[y]!=='' ? num(S.urlaubJahr[y]) : num(S.settings.urlaubAnspruch);
   let urlaub=0; for(const [k,x] of Object.entries(S.days)) if(k.startsWith(y+'-') && istUrlaub(x)) urlaub++;
@@ -1264,7 +1280,7 @@ function renderAusw(){
     mon[mo.getMonth()]=(mon[mo.getMonth()]||0)+w.diff;
   }
   const startMo=addDays(monday(new Date(y-1,11,31)),7), endeMo=addDays(monday(new Date(y,11,31)),7);
-  const kStart=konto(startMo), kEnde=konto(endeMo), kJetzt=konto(jetztMo), nowY=new Date().getFullYear();
+  const kStart=konto(startMo), kEnde=konto(endeMo), kJetzt=kontoBisGestern(), nowY=new Date().getFullYear();
   const monRows = mon.map((v,m)=>v==null?'':`<tr class="tap ${new Date(y,m,1)>new Date()?'muted':''}" data-uemon="${m}"><td>${MON[m]}</td><td class="${v>=0?'pos':'neg'}">${fmtS(v)}</td></tr>`).join('');
   const schList = Object.entries(sch).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<div class="stat tap" data-sch="${esc(n)}"><div class="v">${v}</div><div class="l">${esc(n)}</div></div>`).join('');
   const logs=(S.log||[]).filter(x=>x.d.startsWith(y+'-')).sort((a,b)=>b.t-a.t);
@@ -1283,7 +1299,7 @@ function renderAusw(){
   ${sec('a_ue',`⏱️ Überstunden ${y}`,`
     <table><tbody>
       <tr><td>Stand 1. Januar</td><td>${fmtS(kStart)} Std.</td></tr>
-      ${y===nowY?`<tr><td>Stand heute</td><td class="${kJetzt>=0?'pos':'neg'}"><b>${fmtS(kJetzt)} Std.</b></td></tr>`:''}
+      ${y===nowY?`<tr><td>Stand bis gestern</td><td class="${kJetzt>=0?'pos':'neg'}"><b>${fmtS(kJetzt)} Std.</b></td></tr>`:''}
       <tr><td>${y>=nowY?'Prognose 31.12.':'Stand 31.12.'}</td><td>${fmtS(kEnde)} Std.</td></tr>
       <tr><td>Überstunden-Abbau</td><td>${c.abbau} Tag${c.abbau===1?'':'e'}</td></tr>
     </tbody></table>
@@ -1460,7 +1476,7 @@ function setErledigt(id,an){ S.erinn=S.erinn||{}; const z=S.erinn[id]=S.erinn[id
 const SEITE={start:'Start',woche:'Woche',monat:'Monat',jahr:'Jahr',ausw:'Auswertung',steuer:'Steuer-Check',rente:'Rente',einst:'Einstellungen'};
 const HILFE={
   start:[['Countdown','Die Zähler zeigen den nächsten freien Wochentag, deine Überstunden, den nächsten Urlaub (nur wenn einer eingetragen ist) und die Tage bis zur Rente.'],
-         ['Überstunden','Die große Zahl ist dein Stand bis Ende letzter Woche – genau wie „Stand heute“ in der Auswertung. Daneben steht, wie es nach dieser Woche aussieht, wenn alles so bleibt wie eingetragen. Antippen öffnet die Überstunden in der Auswertung.'],
+         ['Überstunden','Die große Zahl ist dein Stand bis einschließlich gestern – taggenau. In der laufenden Woche wird das Wochensoll auf die Soll-Tage verteilt (Mo–Sa ohne Frei, z. B. 5 × 7,50 Std.). Daneben steht der Stand am Ende der Woche, wenn alles so bleibt wie eingetragen. Antippen öffnet die Überstunden in der Auswertung.'],
          ['≈ Arbeitstage','Eingetragene Tage zählen genau. Für Tage ohne Eintrag rechnet die App mit 5 Arbeitstagen pro Woche, ohne Feiertage und abzüglich deines noch nicht eingetragenen Urlaubs. Die Zahl sinkt mit jedem Arbeitstag um 1 und ändert sich sonst nur, wenn eine Woche anders aussieht als geplant (z. B. ein zusätzlicher freier Tag). Antippen zeigt die Rechnung je Jahr und die Annahmen.'],
          ['Übersicht','Nach links wischen: heute, Woche, Überstundenkonto, Resturlaub und die nächsten Einträge. Eine Karte antippen öffnet den passenden Bereich.'],
          ['Hinweise','Wird ein Schritt im Renten-Fahrplan fällig oder ist ein Backup dran, erscheint beim Öffnen der App ein Hinweisfenster.']],
@@ -1694,6 +1710,7 @@ function syncSection(){
    Bei jeder neuen Version: APP_VERSION erhöhen, oben in VERSIONEN einen Eintrag ergänzen und in sw.js den CACHE-Namen anpassen. */
 const ENTWICKLER='Christian Mättig', PARTNER='Claude (Anthropic)';
 const VERSIONEN=[
+  {v:'2.29', d:'19.12.2026', t:['Überstunden taggenau: Startseite, „Ü-Konto“ und Auswertung zeigen den Stand bis einschließlich gestern statt bis Ende letzter Woche']},
   {v:'2.28', d:'19.12.2026', t:['Startseite: neue Karte „Überstunden“ zwischen nächstem freien Tag und nächstem Urlaub – Stand bis Ende letzter Woche und nach dieser Woche. Antippen öffnet die Überstunden in der Auswertung.']},
   {v:'2.27', d:'16.12.2026', t:['Ü-Abbau wieder einfach: Der Tag zählt 0,00 Std., fehlt am Wochensoll und wird von den Überstunden abgebaut – ohne Extra-Zeile. Der Kontostand bleibt gleich.']},
   {v:'2.26', d:'29.11.2026', t:['Knopf „‹ Zurück zur Auswertung“: Nach dem Sprung in eine Woche geht es an die gleiche Stelle zurück, mit offenem Bereich und offener Liste','Beim Öffnen der App sind alle aufklappbaren Bereiche wieder zu – auch wenn die App länger als 5 Minuten nicht offen war']},

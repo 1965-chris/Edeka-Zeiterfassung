@@ -249,7 +249,7 @@ tr.tap td:last-child::after{content:' ›';color:var(--muted)}
 
 <script>
 'use strict';
-const APP_VERSION = 'v2.29';
+const APP_VERSION = 'v2.30';
 const KEY = 'zeiterfassung-daten';
 
 /* ---------- Typen ---------- */
@@ -794,14 +794,19 @@ function kontoBisGestern(){
   const n=new Date(), heute=new Date(n.getFullYear(),n.getMonth(),n.getDate()), mo=monday(heute);
   const k=konto(mo), w=woche(mo), start=S.settings.startDatum || Object.keys(S.days).sort()[0];
   if(!w.hat || !start || mo<monday(parse(start))) return k;
-  const sollTag=[0,1,2,3,4,5].map(i=>{ const e=S.days[iso(addDays(mo,i))]; return !(e && (e.typ==='frei'||e.typ==='veranst')); });
-  const nSoll=sollTag.filter(Boolean).length, proTag=num(w.soll)/(nSoll||6);
-  let ist=0, soll=0;
-  for(let i=0, bis=(heute.getDay()+6)%7; i<bis; i++){
-    ist+=stunden(S.days[iso(addDays(mo,i))]);
-    if(i<6 && (sollTag[i] || !nSoll)) soll+=proTag;
-  }
-  return k+ist-soll;
+  /* Soll je Tag (Mo–Sa): Arbeitstage (auch Ü-Abbau und noch leere Tage) je 7,50 – höchstens bis das Wochensoll voll ist.
+     Den Rest des Wochensolls teilen sich Urlaub, Feiertag, Krank und Sonderurlaub (gibt es die nicht: die freien Tage).
+     Zusammen immer genau das Wochensoll → am Wochenende dasselbe Ergebnis wie die Wochenrechnung. */
+  const tagSoll=num(w.soll)/Math.min(6,Math.max(1,num(S.settings.tageWoche)||5));
+  const art=[0,1,2,3,4,5].map(i=>{ const e=S.days[iso(addDays(mo,i))];
+    return (e && (e.typ==='frei'||e.typ==='veranst')) ? 'frei' : (e && TYPEN[e.typ] && TYPEN[e.typ].gutschrift) ? 'gut' : 'arb'; });
+  const soll=[0,0,0,0,0,0]; let rest=num(w.soll);
+  art.forEach((a,i)=>{ if(a==='arb'){ const s=Math.min(tagSoll,rest); soll[i]=s; rest-=s; } });
+  let rt=[0,1,2,3,4,5].filter(i=>art[i]==='gut'); if(!rt.length) rt=[0,1,2,3,4,5].filter(i=>art[i]==='frei'); if(!rt.length) rt=[0,1,2,3,4,5];
+  rt.forEach(i=>soll[i]+=rest/rt.length);
+  let d=0;
+  for(let i=0, bis=(heute.getDay()+6)%7; i<bis; i++) d+=stunden(S.days[iso(addDays(mo,i))])-(i<6?soll[i]:0);
+  return k+d;
 }
 function ueberstundenCounter(){
   const now=new Date(), heute=new Date(now.getFullYear(),now.getMonth(),now.getDate()), gestern=addDays(heute,-1);
@@ -1476,7 +1481,7 @@ function setErledigt(id,an){ S.erinn=S.erinn||{}; const z=S.erinn[id]=S.erinn[id
 const SEITE={start:'Start',woche:'Woche',monat:'Monat',jahr:'Jahr',ausw:'Auswertung',steuer:'Steuer-Check',rente:'Rente',einst:'Einstellungen'};
 const HILFE={
   start:[['Countdown','Die Zähler zeigen den nächsten freien Wochentag, deine Überstunden, den nächsten Urlaub (nur wenn einer eingetragen ist) und die Tage bis zur Rente.'],
-         ['Überstunden','Die große Zahl ist dein Stand bis einschließlich gestern – taggenau. In der laufenden Woche wird das Wochensoll auf die Soll-Tage verteilt (Mo–Sa ohne Frei, z. B. 5 × 7,50 Std.). Daneben steht der Stand am Ende der Woche, wenn alles so bleibt wie eingetragen. Antippen öffnet die Überstunden in der Auswertung.'],
+         ['Überstunden','Die große Zahl ist dein Stand bis einschließlich gestern – taggenau. In der laufenden Woche zählt jeder Arbeitstag (auch Ü-Abbau) mit 7,50 Std. Soll; Urlaub, Feiertag und Krank teilen sich den Rest des Wochensolls. Daneben steht der Stand am Ende der Woche, wenn alles so bleibt wie eingetragen. Antippen öffnet die Überstunden in der Auswertung.'],
          ['≈ Arbeitstage','Eingetragene Tage zählen genau. Für Tage ohne Eintrag rechnet die App mit 5 Arbeitstagen pro Woche, ohne Feiertage und abzüglich deines noch nicht eingetragenen Urlaubs. Die Zahl sinkt mit jedem Arbeitstag um 1 und ändert sich sonst nur, wenn eine Woche anders aussieht als geplant (z. B. ein zusätzlicher freier Tag). Antippen zeigt die Rechnung je Jahr und die Annahmen.'],
          ['Übersicht','Nach links wischen: heute, Woche, Überstundenkonto, Resturlaub und die nächsten Einträge. Eine Karte antippen öffnet den passenden Bereich.'],
          ['Hinweise','Wird ein Schritt im Renten-Fahrplan fällig oder ist ein Backup dran, erscheint beim Öffnen der App ein Hinweisfenster.']],
@@ -1710,6 +1715,7 @@ function syncSection(){
    Bei jeder neuen Version: APP_VERSION erhöhen, oben in VERSIONEN einen Eintrag ergänzen und in sw.js den CACHE-Namen anpassen. */
 const ENTWICKLER='Christian Mättig', PARTNER='Claude (Anthropic)';
 const VERSIONEN=[
+  {v:'2.30', d:'22.12.2026', t:['Überstunden „Stand bis gestern“ korrigiert: Jeder Arbeitstag zählt mit 7,50 Std. Soll – auch in Wochen ohne freien Tag, z. B. mit zwei Feiertagen. Urlaub, Feiertag und Krank teilen sich den Rest des Wochensolls.']},
   {v:'2.29', d:'19.12.2026', t:['Überstunden taggenau: Startseite, „Ü-Konto“ und Auswertung zeigen den Stand bis einschließlich gestern statt bis Ende letzter Woche']},
   {v:'2.28', d:'19.12.2026', t:['Startseite: neue Karte „Überstunden“ zwischen nächstem freien Tag und nächstem Urlaub – Stand bis Ende letzter Woche und nach dieser Woche. Antippen öffnet die Überstunden in der Auswertung.']},
   {v:'2.27', d:'16.12.2026', t:['Ü-Abbau wieder einfach: Der Tag zählt 0,00 Std., fehlt am Wochensoll und wird von den Überstunden abgebaut – ohne Extra-Zeile. Der Kontostand bleibt gleich.']},

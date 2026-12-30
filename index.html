@@ -59,6 +59,8 @@ main{padding:0 16px 16px;max-width:640px;margin:0 auto}
 .day .m .n{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .day .h{font-weight:700;font-variant-numeric:tabular-nums;min-width:48px;text-align:right}
 .day.today .d b{color:var(--accent)}
+@keyframes zielTag{0%,55%{background:var(--accent-soft)}100%{background:transparent}}
+.day.ziel{animation:zielTag 2.4s ease-out;border-radius:10px}
 .day.sun{opacity:.75}
 .chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;color:#fff;background:var(--accent)}
 .chip.urlaub{background:var(--urlaub)} .chip.feiertag{background:var(--feiertag)} .chip.krank{background:var(--krank)}
@@ -262,7 +264,7 @@ tr.tap td:last-child::after{content:' ›';color:var(--muted)}
 
 <script>
 'use strict';
-const APP_VERSION = 'v2.31';
+const APP_VERSION = 'v2.32';
 const KEY = 'zeiterfassung-daten';
 
 /* ---------- Typen ---------- */
@@ -792,7 +794,7 @@ function freiCounter(){
     if(istFrei(s)){
       let arb=0; for(let j=heute.getHours()<12?0:1;j<i;j++){ const x=S.days[iso(addDays(heute,j))]; if(x?.typ==='arbeit') arb++; }
       const e=S.days[s], art=e?TYPEN[e.typ].name:'Feiertag';
-      return `<div class="card cd dash" data-edit="${s}"><div class="ic">🛋️</div>
+      return `<div class="card cd dash" data-zeig="${s}"><div class="ic">🛋️</div>
         <div class="tx"><b>${heuteFrei?'Heute frei 🎉 · ':''}Nächster freier Tag</b><div class="muted">${WT[d.getDay()]} ${ddmm(d)} · ${art}${arb?` · noch ${arb} Arbeitstag${arb>1?'e':''}`:''}</div></div>
         <div class="num"><b>${i}</b><span>${i===1?'Tag':'Tage'}</span></div></div>`;
     }
@@ -841,7 +843,7 @@ function urlaubCounter(){
   // gerade im Urlaub?
   if(istUrlaub(S.days[iso(heute)])){
     const b=block(heute), rest=Math.round((b.last-heute)/864e5);
-    return `<div class="card cd"><div class="ic">😎</div>
+    return `<div class="card cd dash" data-zeig="${iso(heute)}"><div class="ic">😎</div>
       <div class="tx"><b>Du hast Urlaub!</b><div class="muted">bis ${WT[b.last.getDay()]} ${ddmm(b.last)}</div></div>
       <div class="num"><b>${rest}</b><span>${rest===1?'Tag noch':'Tage noch'}</span></div></div>`;
   }
@@ -849,7 +851,7 @@ function urlaubCounter(){
     const d=addDays(heute,i), s=iso(d);
     if(istUrlaub(S.days[s])){
       const b=block(d);
-      return `<div class="card cd dash" data-go="woche"><div class="ic">🌴</div>
+      return `<div class="card cd dash" data-zeig="${s}"><div class="ic">🌴</div>
         <div class="tx"><b>Nächster Urlaub</b><div class="muted">${ddmm(d)}–${ddmm(b.last)}${b.last.getFullYear()} · ${b.urlaub} Urlaubstag${b.urlaub>1?'e':''}${b.offen?' · noch nicht genehmigt':''}</div></div>
         <div class="num"><b>${i}</b><span>${i===1?'Tag':'Tage'}</span></div></div>`;
     }
@@ -1625,7 +1627,7 @@ function setErledigt(id,an){ S.erinn=S.erinn||{}; const z=S.erinn[id]=S.erinn[id
 const SEITE={start:'Start',woche:'Woche',monat:'Monat',jahr:'Jahr',ausw:'Auswertung',steuer:'Steuer-Check',rente:'Rente',einst:'Einstellungen'};
 const HILFE={
   start:[['Fenster im Bild','Das Fenster zeigt die Tageszeit in Monheim: tagsüber die Sonne (morgens links, abends rechts, im Winter tief, im Sommer hoch), in der Dämmerung den Himmel in Orange, nachts Mond in seiner echten Phase und Sterne. Dazu das aktuelle Wetter in Monheim (Internet, Open-Meteo): Wolken, Regen, Schnee, Nebel oder Gewitter. Ohne Internet gibt es Wetter passend zur Jahreszeit. Fenster antippen zeigt, was gerade zu sehen ist.'],
-         ['Countdown','Die Zähler zeigen den nächsten freien Wochentag, deine Überstunden, den nächsten Urlaub (nur wenn einer eingetragen ist) und die Tage bis zur Rente.'],
+         ['Countdown','Die Zähler zeigen den nächsten freien Wochentag, deine Überstunden, den nächsten Urlaub (nur wenn einer eingetragen ist) und die Tage bis zur Rente. Freier Tag oder Urlaub antippen öffnet die Woche, in der der Tag liegt.'],
          ['Überstunden','Die große Zahl ist dein Stand bis einschließlich gestern – taggenau. In der laufenden Woche zählt jeder Arbeitstag (auch Ü-Abbau) mit 7,50 Std. Soll; Urlaub, Feiertag und Krank teilen sich den Rest des Wochensolls. Daneben steht der Stand am Ende der Woche, wenn alles so bleibt wie eingetragen. Antippen öffnet die Überstunden in der Auswertung.'],
          ['≈ Arbeitstage','Eingetragene Tage zählen genau. Für Tage ohne Eintrag rechnet die App mit 5 Arbeitstagen pro Woche, ohne Feiertage und abzüglich deines noch nicht eingetragenen Urlaubs. Die Zahl sinkt mit jedem Arbeitstag um 1 und ändert sich sonst nur, wenn eine Woche anders aussieht als geplant (z. B. ein zusätzlicher freier Tag). Antippen zeigt die Rechnung je Jahr und die Annahmen.'],
          ['Übersicht','Nach links wischen: heute, Woche, Überstundenkonto, Resturlaub und die nächsten Einträge. Eine Karte antippen öffnet den passenden Bereich.'],
@@ -1860,6 +1862,7 @@ function syncSection(){
    Bei jeder neuen Version: APP_VERSION erhöhen, oben in VERSIONEN einen Eintrag ergänzen und in sw.js den CACHE-Namen anpassen. */
 const ENTWICKLER='Christian Mättig', PARTNER='Claude (Anthropic)';
 const VERSIONEN=[
+  {v:'2.32', d:'30.12.2026', t:['Startseite: „Nächster freier Tag“ und „Nächster Urlaub“ öffnen jetzt die Woche, in der der Tag liegt – der Tag blinkt kurz auf. Vorher öffnete der freie Tag das Tag-Fenster und der Urlaub die zuletzt angesehene Woche.']},
   {v:'2.31', d:'28.12.2026', t:['Das Fenster im Stechuhr-Bild zeigt jetzt die Tageszeit: Sonne nach ihrem echten Stand, Dämmerung, nachts Mond (mit echter Mondphase) und Sterne','Dazu das aktuelle Wetter in Monheim: Wolken, Regen, Schnee (mit Schnee auf dem Fensterbrett), Nebel und Gewitter – ohne Internet passend zur Jahreszeit','Fenster antippen zeigt, was gerade zu sehen ist']},
   {v:'2.30', d:'22.12.2026', t:['Überstunden „Stand bis gestern“ korrigiert: Jeder Arbeitstag zählt mit 7,50 Std. Soll – auch in Wochen ohne freien Tag, z. B. mit zwei Feiertagen. Urlaub, Feiertag und Krank teilen sich den Rest des Wochensolls.']},
   {v:'2.29', d:'19.12.2026', t:['Überstunden taggenau: Startseite, „Ü-Konto“ und Auswertung zeigen den Stand bis einschließlich gestern statt bis Ende letzter Woche']},
@@ -2129,7 +2132,9 @@ document.querySelector('.tabbar').addEventListener('click',ev=>{const b=ev.targe
 document.getElementById('sheetBg').addEventListener('click',closeSheet);
 
 const onClick=ev=>{
-  const t=ev.target.closest('[data-act],[data-edit],[data-go],[data-coll],[data-fart],[data-fday],[data-kaltyp],[data-tpldel],[data-month],[data-stkl],[data-wk],[data-popid],[data-aendadd],[data-aenddel],[data-kalmodus],[data-sch],[data-uemon]'); if(!t) return;
+  const t=ev.target.closest('[data-act],[data-edit],[data-go],[data-coll],[data-fart],[data-fday],[data-kaltyp],[data-tpldel],[data-month],[data-stkl],[data-wk],[data-popid],[data-aendadd],[data-aenddel],[data-kalmodus],[data-sch],[data-uemon],[data-zeig]'); if(!t) return;
+  if(t.dataset.zeig){ const s=t.dataset.zeig; zurueck=null; curMon=monday(parse(s)); tab='woche'; render(); scrollTo(0,0);
+    const el=document.querySelector(`.day[data-edit="${s}"]`); if(el){ el.classList.add('ziel'); setTimeout(()=>el.classList.remove('ziel'),2600); } return; }
   if(t.dataset.sch) return openSchicht(curYear, t.dataset.sch);
   if(t.dataset.uemon) return openUeMonat(curYear, +t.dataset.uemon);
   if(t.dataset.act==='zurueck') return geheZurueck();

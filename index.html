@@ -61,6 +61,9 @@ main{padding:0 16px 16px;max-width:640px;margin:0 auto}
 .day.today .d b{color:var(--accent)}
 @keyframes zielTag{0%,55%{background:var(--accent-soft)}100%{background:transparent}}
 .day.ziel{animation:zielTag 2.4s ease-out;border-radius:10px}
+.vorschau{display:inline-block;margin-left:8px;font-size:12px;color:var(--muted);font-style:italic}
+.goto{position:relative;cursor:pointer;padding-top:10px;padding-bottom:10px}
+.goto input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer;-webkit-appearance:none;appearance:none}
 .day.sun{opacity:.75}
 .chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;color:#fff;background:var(--accent)}
 .chip.urlaub{background:var(--urlaub)} .chip.feiertag{background:var(--feiertag)} .chip.krank{background:var(--krank)}
@@ -264,7 +267,7 @@ tr.tap td:last-child::after{content:' ›';color:var(--muted)}
 
 <script>
 'use strict';
-const APP_VERSION = 'v2.32';
+const APP_VERSION = 'v2.33';
 const KEY = 'zeiterfassung-daten';
 
 /* ---------- Typen ---------- */
@@ -432,7 +435,7 @@ function render(){
 
 /* ---------- Woche ---------- */
 function renderWoche(){
-  const mo=curMon, so=addDays(mo,6), w=woche(mo), k=konto(mo), today=iso(new Date());
+  const mo=curMon, so=addDays(mo,6), w=woche(mo), k=konto(mo), today=iso(new Date()), rhythmus=schichtRhythmus();
   const istAktuell = mo.getTime()===monday(new Date()).getTime(), chg=geaendert();
   setTitle('Woche', `KW ${kw(mo)} · ${ddmm(mo)}–${ddmm(so)}${so.getFullYear()}`);
   let rows='';
@@ -441,7 +444,8 @@ function renderWoche(){
     const h = stunden(e);
     const nz = e ? [e.notiz?esc(e.notiz):'', e.kommentar?'💬 '+esc(e.kommentar):''].filter(Boolean).join(' · ') : '';
     let mid;
-    if(!e) mid=`<span class="chip ghost">leer</span>`;
+    if(!e){ const vs = (!ft && i<6 && s>=today && rhythmus) ? rhythmus(s) : null;
+      mid=`<span class="chip ghost">leer</span>${vs?`<span class="vorschau">wahrsch. ${esc(vs.name)} · ${vs.von}–${vs.bis}</span>`:''}`; }
     else if(e.typ==='arbeit' && e.von) mid=`<div class="t">${e.von} – ${e.bis} <span class="muted">· ${e.pause||0}′ P.</span>${zuschlagP(e)?` <span class="chip sonder">+${zuschlagP(e)}%</span>`:''}</div>`;
     else if(e.typ==='arbeit') mid=`<div class="t">Arbeit <span class="muted">· manuell</span></div>`;
     else mid=`<span class="chip ${e.typ}">${TYPEN[e.typ].name}</span>`;
@@ -657,12 +661,14 @@ function renderJahr(){
 /* ---------- Rente ---------- */
 const mk = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}`;
 const de2 = s => s ? `${s.slice(8,10)}.${s.slice(5,7)}.${s.slice(0,4)}` : '–';
-function ymd(a,b){ // Jahre/Monate/Tage von a bis b
-  let y=b.getFullYear()-a.getFullYear(), m=b.getMonth()-a.getMonth(), d=b.getDate()-a.getDate();
-  if(d<0){ m--; d+=new Date(b.getFullYear(),b.getMonth(),0).getDate(); }
-  if(m<0){ y--; m+=12; }
-  return {y,m,d};
+function ymd(a,b){ // Jahre/Monate/Tage von a bis b – ganze Monate ab a (31.12. + 2 Monate = 28./29.02.), dann Resttage
+  a=new Date(a.getFullYear(),a.getMonth(),a.getDate()); b=new Date(b.getFullYear(),b.getMonth(),b.getDate());
+  if(b<=a) return {y:0,m:0,d:0};
+  const plusM=n=>{ const t=new Date(a.getFullYear(),a.getMonth()+n,1); t.setDate(Math.min(a.getDate(),new Date(t.getFullYear(),t.getMonth()+1,0).getDate())); return t; };
+  let n=(b.getFullYear()-a.getFullYear())*12+(b.getMonth()-a.getMonth()); if(plusM(n)>b) n--;
+  return {y:Math.floor(n/12), m:n%12, d:Math.round((b-plusM(n))/864e5)};
 }
+const jmt = x => `${x.y} ${x.y===1?'Jahr':'Jahre'} · ${x.m} ${x.m===1?'Monat':'Monate'} · ${x.d} ${x.d===1?'Tag':'Tage'}`;
 function renteCalc(beginnIso){
   const r=S.settings.rente, now=new Date(), cur=mk(now);
   const ys=Object.keys(r.de).map(Number).sort((a,b)=>a-b);
@@ -710,7 +716,7 @@ function countdownCard(klein){
   return `<div class="card ${klein?'dash':''}" ${klein?'data-go="rente"':''} style="text-align:center">
     ${klein?`<h2>🏖️ Rente am ${de2(r.beginn)} <span>›</span></h2>`:'<div class="muted">Noch bis zur Rente</div>'}
     <div class="big">${tage.toLocaleString('de-DE')} Tage</div>
-    <div style="font-weight:600;margin-top:4px">${x.y} Jahre · ${x.m} Monate · ${x.d} Tage</div>
+    <div style="font-weight:600;margin-top:4px">${jmt(x)}</div>
     <div class="muted" style="margin-top:4px"><span class="atlink" data-act="atinfo">≈ ${arbT.toLocaleString('de-DE')} Arbeitstage ⓘ</span> · ${Math.floor(tage/7).toLocaleString('de-DE')} Wochen</div>
     ${prozent!=null?`<div class="bar"><div style="width:${prozent.toFixed(1)}%"></div></div><div class="hint">${fmt(prozent)} % des Arbeitslebens geschafft 💪</div>`:''}
   </div>`;
@@ -1000,7 +1006,7 @@ function counterHero(){
   return `<div class="card cd-hero" style="text-align:center">
     <div class="rimg">${stechuhrSVG(`Noch ${tage.toLocaleString('de-DE')} Tage!`)}</div>
     <div style="font-weight:700;margin-top:6px">🏖️ Rente am ${de2(r.beginn)}</div>
-    <div style="font-weight:600;margin-top:2px">${x.y} Jahre · ${x.m} Monate · ${x.d} Tage</div>
+    <div style="font-weight:600;margin-top:2px">${jmt(x)}</div>
     <div class="muted">${Math.floor(tage/7).toLocaleString('de-DE')} Wochen · <span class="atlink" data-act="atinfo">≈ ${arbT.toLocaleString('de-DE')} Arbeitstage ⓘ</span></div>
     ${prozent!=null?`<div class="bar" style="height:12px;margin-top:10px"><div style="width:${prozent.toFixed(1)}%"></div></div><div class="hint" style="margin-top:4px">${fmt(prozent)} % des Arbeitslebens geschafft 💪</div>`:''}
   </div>`;
@@ -1014,7 +1020,53 @@ function uhrStellen(){
   document.querySelectorAll('.suT').forEach(el=>el.textContent=`${pad(h)}:${pad(m)}`);
   fensterStellen();
 }
-function countersPage(){ return freiCounter() + ueberstundenCounter() + urlaubCounter() + counterHero(); }
+/* ---------- Schicht-Rhythmus: welche Schicht ist an einem noch leeren Tag wahrscheinlich? ----------
+   Aus den eingetragenen Wochen wird die Hauptschicht je Woche bestimmt (mind. 3 Tage). Wechseln sich zwei
+   Schichten Woche für Woche ab (z. B. Früh/Spät), wird der Rhythmus von der nächstgelegenen Woche aus weitergezählt. */
+function schichtRhythmus(){
+  const L=S.settings.schichten||[]; if(L.length<2) return null;
+  const vorlage=e=>{ if(!e||e.typ!=='arbeit'||!e.von) return null; const g=L.find(t=>t.von===e.von&&t.bis===e.bis); if(g) return g;
+    let best=null, dd=1e9; for(const t of L){ const x=Math.abs(toMin(t.von)-toMin(e.von)); if(x<dd){ dd=x; best=t; } } return dd<=120?best:null; };
+  const W={};
+  for(const [k,e] of Object.entries(S.days)){ const t=vorlage(e); if(!t) continue; const mo=iso(monday(parse(k))); (W[mo]=W[mo]||{})[t.name]=(W[mo][t.name]||0)+1; }
+  const klar=[];
+  for(const mo of Object.keys(W).sort()){ const c=Object.entries(W[mo]).sort((a,b)=>b[1]-a[1]), sum=c.reduce((x,y)=>x+y[1],0);
+    if(c[0][1]>=3 && c[0][1]/sum>=.6) klar.push([mo,c[0][0]]); }
+  if(klar.length<4) return null;
+  const wo=(a,b)=>Math.round((parse(a)-parse(b))/6048e5);
+  const letzte=klar.slice(-16), anz={}; letzte.forEach(([,n])=>anz[n]=(anz[n]||0)+1);
+  const top=Object.entries(anz).sort((a,b)=>b[1]-a[1]); if(top.length<2) return null;
+  const A=top[0][0], B=top[1][0]; if(top[0][1]+top[1][1] < letzte.length*.9) return null;
+  let gut=0, n=0;
+  for(let i=1;i<letzte.length;i++){ const [m0,a]=letzte[i-1], [m1,b]=letzte[i]; if(![A,B].includes(a)||![A,B].includes(b)) continue;
+    n++; if((wo(m1,m0)%2===0)===(a===b)) gut++; }
+  if(n<3 || gut/n<.75) return null;
+  const paar=klar.filter(([,name])=>name===A||name===B);
+  return s=>{ const mo=iso(monday(parse(s))); let ref=null, best=1e9;
+    for(const [m,name] of paar){ const d=Math.abs(wo(mo,m)); if(d<best || (d===best && m<mo)){ best=d; ref=[m,name]; } }
+    if(!ref) return null; const name = Math.abs(wo(mo,ref[0]))%2===0 ? ref[1] : (ref[1]===A?B:A); return L.find(t=>t.name===name)||null; };
+}
+/* Was ist an einem Tag? – für „Gehe zu Datum“ */
+function tagInfo(s){
+  const d=parse(s), e=S.days[s], ft=feiertag(s), kopf=`${WT[d.getDay()]} ${ddmm(d)}${d.getFullYear()}`;
+  if(e){ if(e.typ==='arbeit'){ const t=(S.settings.schichten||[]).find(t=>t.von===e.von&&t.bis===e.bis);
+      return `${kopf}: ${t?t.name+' ':''}${e.von?`${e.von}–${e.bis}`:'Arbeit'}${e.kommentar?' · '+e.kommentar:''}`; }
+    return `${kopf}: ${TYPEN[e.typ].name}${ft?' ('+ft+')':''}${e.kommentar?' · '+e.kommentar:''}`; }
+  if(ft) return `${kopf}: Feiertag – ${ft}`;
+  if(d.getDay()===0) return `${kopf}: Sonntag – noch nichts eingetragen`;
+  const r=schichtRhythmus(), t=r&&r(s);
+  return t ? `${kopf}: noch nichts eingetragen – wahrscheinlich ${t.name} (${t.von}–${t.bis})` : `${kopf}: noch nichts eingetragen`;
+}
+function geheZuTag(s, info){
+  zurueck=null; curMon=monday(parse(s)); tab='woche'; render(); scrollTo(0,0);
+  const el=document.querySelector(`.day[data-edit="${s}"]`); if(el){ el.classList.add('ziel'); setTimeout(()=>el.classList.remove('ziel'),2600); }
+  if(info) toast(tagInfo(s), 4500);
+}
+function gotoCard(){
+  return `<label class="card cd goto"><div class="ic">📅</div><div class="tx"><b>Gehe zu Datum</b><div class="muted">Welche Schicht habe ich an dem Tag?</div></div>
+    <div class="num"><span style="font-size:22px;color:var(--muted)">›</span></div><input type="date" id="gotoDat" aria-label="Datum wählen"></label>`;
+}
+function countersPage(){ return gotoCard() + freiCounter() + ueberstundenCounter() + urlaubCounter() + counterHero(); }
 let startPage=0;
 function eintragText(e){
   if(!e) return '<span class="muted">kein Eintrag</span>';
@@ -1627,6 +1679,7 @@ function setErledigt(id,an){ S.erinn=S.erinn||{}; const z=S.erinn[id]=S.erinn[id
 const SEITE={start:'Start',woche:'Woche',monat:'Monat',jahr:'Jahr',ausw:'Auswertung',steuer:'Steuer-Check',rente:'Rente',einst:'Einstellungen'};
 const HILFE={
   start:[['Fenster im Bild','Das Fenster zeigt die Tageszeit in Monheim: tagsüber die Sonne (morgens links, abends rechts, im Winter tief, im Sommer hoch), in der Dämmerung den Himmel in Orange, nachts Mond in seiner echten Phase und Sterne. Dazu das aktuelle Wetter in Monheim (Internet, Open-Meteo): Wolken, Regen, Schnee, Nebel oder Gewitter. Ohne Internet gibt es Wetter passend zur Jahreszeit. Fenster antippen zeigt, was gerade zu sehen ist.'],
+         ['Gehe zu Datum','Oben auf der Startseite: Datum wählen – die App springt in die Woche, der Tag leuchtet kurz auf, und unten steht, was an dem Tag eingetragen ist. Ist noch nichts eingetragen, steht dort die wahrscheinliche Schicht.'],
          ['Countdown','Die Zähler zeigen den nächsten freien Wochentag, deine Überstunden, den nächsten Urlaub (nur wenn einer eingetragen ist) und die Tage bis zur Rente. Freier Tag oder Urlaub antippen öffnet die Woche, in der der Tag liegt.'],
          ['Überstunden','Die große Zahl ist dein Stand bis einschließlich gestern – taggenau. In der laufenden Woche zählt jeder Arbeitstag (auch Ü-Abbau) mit 7,50 Std. Soll; Urlaub, Feiertag und Krank teilen sich den Rest des Wochensolls. Daneben steht der Stand am Ende der Woche, wenn alles so bleibt wie eingetragen. Antippen öffnet die Überstunden in der Auswertung.'],
          ['≈ Arbeitstage','Eingetragene Tage zählen genau. Für Tage ohne Eintrag rechnet die App mit 5 Arbeitstagen pro Woche, ohne Feiertage und abzüglich deines noch nicht eingetragenen Urlaubs. Die Zahl sinkt mit jedem Arbeitstag um 1 und ändert sich sonst nur, wenn eine Woche anders aussieht als geplant (z. B. ein zusätzlicher freier Tag). Antippen zeigt die Rechnung je Jahr und die Annahmen.'],
@@ -1636,6 +1689,7 @@ const HILFE={
          ['Mehrere Tage','Unten „Mehrere Tage eintragen“ aufklappen: erst die Art wählen, dann die Tage antippen, dann übernehmen. Für lange Zeiträume „Längeren Zeitraum eintragen“.'],
          ['U geplant','Für Urlaub, der noch nicht genehmigt ist. Zählt wie Urlaub (Stunden, Resturlaub), wird aber gestrichelt angezeigt und im Kalender als „U geplant“ eingetragen. Ist er genehmigt, den Tag auf „Urlaub“ umstellen.'],
          ['Mehrere löschen','In „Mehrere Tage eintragen“ 🗑 Löschen wählen, die Tage antippen und löschen – oder unter „Längeren Zeitraum“ 🗑 Löschen für einen ganzen Zeitraum.'],
+         ['wahrsch. Früh / Spät','An noch leeren Tagen in künftigen Wochen steht klein die wahrscheinliche Schicht. Die App erkennt deinen Rhythmus (Woche für Woche abwechselnd Früh und Spät) aus den eingetragenen Wochen und zählt ihn weiter. Den freien Tag kennt sie nicht – der steht erst, wenn du ihn einträgst.'],
          ['Kommentar','Im Tag-Fenster unter „Kommentar“ eine zusätzliche Notiz, z. B. „Inventur“. Sie steht in der Woche mit 💬 und bei Schichten auch in der Notiz des Kalendertermins (z. B. „Spät · Baumberg · Inventur“). „Bemerkung / Ort“ bleibt für den Ort, z. B. Baumberg.'],
          ['Sonntag','Sonntagsstunden zählen doppelt. Bei einem neuen Eintrag am Sonntag ist deshalb der Zuschlag 100 % schon vorgewählt – im Tag-Fenster lässt er sich ändern.'],
          ['Veranstaltung','Für betriebliche Veranstaltungen ohne Stundenerfassung (0 Std., zählt wie ein freier Tag). Was es war, unter Kommentar eintragen. Ist die Veranstaltung nach einer Schicht, den Tag als Arbeit lassen und sie nur als Kommentar notieren.'],
@@ -1862,6 +1916,7 @@ function syncSection(){
    Bei jeder neuen Version: APP_VERSION erhöhen, oben in VERSIONEN einen Eintrag ergänzen und in sw.js den CACHE-Namen anpassen. */
 const ENTWICKLER='Christian Mättig', PARTNER='Claude (Anthropic)';
 const VERSIONEN=[
+  {v:'2.33', d:'31.12.2026', t:['Woche: an noch leeren künftigen Tagen steht klein die wahrscheinliche Schicht (aus deinem Früh/Spät-Rhythmus)','Startseite: „Gehe zu Datum“ – springt in die Woche des Tages und zeigt, was eingetragen oder wahrscheinlich ist','Renten-Countdown korrigiert: am Monatsende (z. B. 31.12.) stand eine negative Tageszahl; außerdem „1 Tag“ statt „1 Tage“']},
   {v:'2.32', d:'30.12.2026', t:['Startseite: „Nächster freier Tag“ und „Nächster Urlaub“ öffnen jetzt die Woche, in der der Tag liegt – der Tag blinkt kurz auf. Vorher öffnete der freie Tag das Tag-Fenster und der Urlaub die zuletzt angesehene Woche.']},
   {v:'2.31', d:'28.12.2026', t:['Das Fenster im Stechuhr-Bild zeigt jetzt die Tageszeit: Sonne nach ihrem echten Stand, Dämmerung, nachts Mond (mit echter Mondphase) und Sterne','Dazu das aktuelle Wetter in Monheim: Wolken, Regen, Schnee (mit Schnee auf dem Fensterbrett), Nebel und Gewitter – ohne Internet passend zur Jahreszeit','Fenster antippen zeigt, was gerade zu sehen ist']},
   {v:'2.30', d:'22.12.2026', t:['Überstunden „Stand bis gestern“ korrigiert: Jeder Arbeitstag zählt mit 7,50 Std. Soll – auch in Wochen ohne freien Tag, z. B. mit zwei Feiertagen. Urlaub, Feiertag und Krank teilen sich den Rest des Wochensolls.']},
@@ -2133,8 +2188,7 @@ document.getElementById('sheetBg').addEventListener('click',closeSheet);
 
 const onClick=ev=>{
   const t=ev.target.closest('[data-act],[data-edit],[data-go],[data-coll],[data-fart],[data-fday],[data-kaltyp],[data-tpldel],[data-month],[data-stkl],[data-wk],[data-popid],[data-aendadd],[data-aenddel],[data-kalmodus],[data-sch],[data-uemon],[data-zeig]'); if(!t) return;
-  if(t.dataset.zeig){ const s=t.dataset.zeig; zurueck=null; curMon=monday(parse(s)); tab='woche'; render(); scrollTo(0,0);
-    const el=document.querySelector(`.day[data-edit="${s}"]`); if(el){ el.classList.add('ziel'); setTimeout(()=>el.classList.remove('ziel'),2600); } return; }
+  if(t.dataset.zeig) return geheZuTag(t.dataset.zeig, false);
   if(t.dataset.sch) return openSchicht(curYear, t.dataset.sch);
   if(t.dataset.uemon) return openUeMonat(curYear, +t.dataset.uemon);
   if(t.dataset.act==='zurueck') return geheZurueck();
@@ -2386,6 +2440,9 @@ let syZuletzt=0;
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && syAktiv() && SY.auto!==false && Date.now()-syZuletzt>15000){ syZuletzt=Date.now(); syncJetzt(false); } });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ setTimeout(checkPop,600); if(renderTag!==iso(new Date())) softRender(); else uhrStellen(); } });
 setInterval(()=>{ if(document.visibilityState!=='visible') return; if(renderTag!==iso(new Date())) softRender(); else uhrStellen(); },30000);
+/* Gehe zu Datum (Startseite) */
+document.addEventListener('change',ev=>{ if(ev.target && ev.target.id==='gotoDat' && ev.target.value) geheZuTag(ev.target.value, true); });
+document.addEventListener('click',ev=>{ if(ev.target && ev.target.id==='gotoDat' && typeof ev.target.showPicker==='function'){ try{ ev.target.showPicker(); }catch(e){} } });
 /* Neue Version auf GitHub? → Hinweis „Neue Version ist da – Jetzt laden“ */
 let upZuletzt=0;
 async function updateCheck(){

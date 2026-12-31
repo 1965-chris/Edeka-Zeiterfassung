@@ -62,8 +62,23 @@ main{padding:0 16px 16px;max-width:640px;margin:0 auto}
 @keyframes zielTag{0%,55%{background:var(--accent-soft)}100%{background:transparent}}
 .day.ziel{animation:zielTag 2.4s ease-out;border-radius:10px}
 .vorschau{display:inline-block;margin-left:8px;font-size:12px;color:var(--muted);font-style:italic}
-.goto{position:relative;cursor:pointer;padding-top:10px;padding-bottom:10px}
-.goto input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer;-webkit-appearance:none;appearance:none}
+.goto{padding-top:10px;padding-bottom:10px}
+.gzkopf{display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px}
+.gzkopf b{font-size:17px}
+.gz{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.gz .wt{font-size:11px;font-weight:700;color:var(--muted);text-align:center;padding:2px 0}
+.gz .c{border:0;background:var(--bg);border-radius:10px;padding:5px 0 6px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--text);font:inherit;cursor:pointer}
+.gz .c span{font-size:12px;color:var(--muted)}
+.gz .c b{font-size:15px;line-height:1.2;min-height:18px}
+.gz .c.aus{opacity:.35}
+.gz .c.heute{box-shadow:inset 0 0 0 2px var(--accent)}
+.gz .c.vs b{color:var(--muted);font-style:italic;font-weight:600}
+.gz .c.frei b,.gz .c.veranst b{color:var(--frei)}
+.gz .c.urlaub b,.gz .c.ugeplant b{color:var(--urlaub)}
+.gz .c.feiertag b{color:var(--feiertag)}
+.gz .c.krank b{color:var(--krank)}
+.gz .c.abbau b{color:var(--abbau)}
+.gz .c.sonder b{color:var(--sonder)}
 .day.sun{opacity:.75}
 .chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;color:#fff;background:var(--accent)}
 .chip.urlaub{background:var(--urlaub)} .chip.feiertag{background:var(--feiertag)} .chip.krank{background:var(--krank)}
@@ -267,7 +282,7 @@ tr.tap td:last-child::after{content:' ›';color:var(--muted)}
 
 <script>
 'use strict';
-const APP_VERSION = 'v2.33';
+const APP_VERSION = 'v2.34';
 const KEY = 'zeiterfassung-daten';
 
 /* ---------- Typen ---------- */
@@ -1023,10 +1038,15 @@ function uhrStellen(){
 /* ---------- Schicht-Rhythmus: welche Schicht ist an einem noch leeren Tag wahrscheinlich? ----------
    Aus den eingetragenen Wochen wird die Hauptschicht je Woche bestimmt (mind. 3 Tage). Wechseln sich zwei
    Schichten Woche für Woche ab (z. B. Früh/Spät), wird der Rhythmus von der nächstgelegenen Woche aus weitergezählt. */
+/* Welche Schicht-Vorlage passt zu einem Arbeitstag? (genau, sonst die mit dem nächsten Beginn, höchstens 2 Std. daneben) */
+function vorlageVon(e){
+  const L=S.settings.schichten||[]; if(!e||e.typ!=='arbeit'||!e.von) return null;
+  const g=L.find(t=>t.von===e.von&&t.bis===e.bis); if(g) return g;
+  let best=null, dd=1e9; for(const t of L){ const x=Math.abs(toMin(t.von)-toMin(e.von)); if(x<dd){ dd=x; best=t; } } return dd<=120?best:null;
+}
 function schichtRhythmus(){
   const L=S.settings.schichten||[]; if(L.length<2) return null;
-  const vorlage=e=>{ if(!e||e.typ!=='arbeit'||!e.von) return null; const g=L.find(t=>t.von===e.von&&t.bis===e.bis); if(g) return g;
-    let best=null, dd=1e9; for(const t of L){ const x=Math.abs(toMin(t.von)-toMin(e.von)); if(x<dd){ dd=x; best=t; } } return dd<=120?best:null; };
+  const vorlage=vorlageVon;
   const W={};
   for(const [k,e] of Object.entries(S.days)){ const t=vorlage(e); if(!t) continue; const mo=iso(monday(parse(k))); (W[mo]=W[mo]||{})[t.name]=(W[mo][t.name]||0)+1; }
   const klar=[];
@@ -1063,8 +1083,29 @@ function geheZuTag(s, info){
   if(info) toast(tagInfo(s), 4500);
 }
 function gotoCard(){
-  return `<label class="card cd goto"><div class="ic">📅</div><div class="tx"><b>Gehe zu Datum</b><div class="muted">Welche Schicht habe ich an dem Tag?</div></div>
-    <div class="num"><span style="font-size:22px;color:var(--muted)">›</span></div><input type="date" id="gotoDat" aria-label="Datum wählen"></label>`;
+  return `<div class="card cd dash goto" data-act="goto"><div class="ic">📅</div><div class="tx"><b>Gehe zu Datum</b><div class="muted">Welche Schicht habe ich an dem Tag?</div></div>
+    <div class="num"><span style="font-size:22px;color:var(--muted)">›</span></div></div>`;
+}
+/* Eigener Monatskalender für „Gehe zu Datum“ – mit Schicht je Tag (eingetragen oder wahrscheinlich) */
+let gzMon=null;
+function openGoto(){ const n=new Date(); gzMon=new Date(n.getFullYear(),n.getMonth(),1); zeigeGoto(); }
+function zeigeGoto(){
+  const y=gzMon.getFullYear(), m=gzMon.getMonth(), heute=iso(new Date()), r=schichtRhythmus();
+  const start=monday(new Date(y,m,1)), anz=Math.ceil((Math.round((new Date(y,m+1,0)-start)/864e5)+1)/7)*7;
+  const ZEI={frei:'–',urlaub:'U',ugeplant:'U?',feiertag:'FT',krank:'K',sonder:'SU',abbau:'Ü',veranst:'V'};
+  let cells='';
+  for(let i=0;i<anz;i++){
+    const d=addDays(start,i), s=iso(d), e=S.days[s], ft=feiertag(s); let t='', k='';
+    if(e){ if(e.typ==='arbeit'){ const v=vorlageVon(e); t=v?v.name[0]:'A'; k='arb'; } else { t=ZEI[e.typ]||''; k=e.typ; } }
+    else if(ft){ t='FT'; k='feiertag'; }
+    else if(d.getDay()!==0 && s>=heute && r){ const v=r(s); if(v){ t=v.name[0]; k='vs'; } }
+    cells+=`<button class="c ${k} ${s===heute?'heute':''} ${d.getMonth()!==m?'aus':''}" data-gzt="${s}"><span>${d.getDate()}</span><b>${t}</b></button>`;
+  }
+  zeigeSheet(`<div class="nav" style="margin-bottom:4px"><b>📅 Gehe zu Datum</b><button class="iconbtn" data-act="close">✕</button></div>
+    <div class="gzkopf"><button class="iconbtn" data-gz="-1" aria-label="Monat zurück">‹</button><b>${MON[m]} ${y}</b><button class="iconbtn" data-gz="1" aria-label="Monat vor">›</button></div>
+    <div class="gz">${['Mo','Di','Mi','Do','Fr','Sa','So'].map(x=>`<span class="wt">${x}</span>`).join('')}${cells}</div>
+    <div class="hint">F = Früh · S = Spät · M = Mittel · – = frei · U = Urlaub · FT = Feiertag · Ü = Ü-Abbau · <i>blass = wahrscheinlich</i>. Einen Tag antippen öffnet seine Woche.</div>
+    <div class="row" style="margin-top:10px;justify-content:center"><button class="btn" data-gz="0">Heute</button></div>`);
 }
 function countersPage(){ return gotoCard() + freiCounter() + ueberstundenCounter() + urlaubCounter() + counterHero(); }
 let startPage=0;
@@ -1679,7 +1720,7 @@ function setErledigt(id,an){ S.erinn=S.erinn||{}; const z=S.erinn[id]=S.erinn[id
 const SEITE={start:'Start',woche:'Woche',monat:'Monat',jahr:'Jahr',ausw:'Auswertung',steuer:'Steuer-Check',rente:'Rente',einst:'Einstellungen'};
 const HILFE={
   start:[['Fenster im Bild','Das Fenster zeigt die Tageszeit in Monheim: tagsüber die Sonne (morgens links, abends rechts, im Winter tief, im Sommer hoch), in der Dämmerung den Himmel in Orange, nachts Mond in seiner echten Phase und Sterne. Dazu das aktuelle Wetter in Monheim (Internet, Open-Meteo): Wolken, Regen, Schnee, Nebel oder Gewitter. Ohne Internet gibt es Wetter passend zur Jahreszeit. Fenster antippen zeigt, was gerade zu sehen ist.'],
-         ['Gehe zu Datum','Oben auf der Startseite: Datum wählen – die App springt in die Woche, der Tag leuchtet kurz auf, und unten steht, was an dem Tag eingetragen ist. Ist noch nichts eingetragen, steht dort die wahrscheinliche Schicht.'],
+         ['Gehe zu Datum','Oben auf der Startseite: öffnet einen Monatskalender. An jedem Tag steht die Schicht – F Früh, S Spät, – frei, U Urlaub, FT Feiertag; blass = wahrscheinlich, weil noch nichts eingetragen ist. Mit ‹ › blätterst du die Monate. Einen Tag antippen: Die App springt in seine Woche, der Tag leuchtet kurz auf, und unten steht, was an dem Tag ist.'],
          ['Countdown','Die Zähler zeigen den nächsten freien Wochentag, deine Überstunden, den nächsten Urlaub (nur wenn einer eingetragen ist) und die Tage bis zur Rente. Freier Tag oder Urlaub antippen öffnet die Woche, in der der Tag liegt.'],
          ['Überstunden','Die große Zahl ist dein Stand bis einschließlich gestern – taggenau. In der laufenden Woche zählt jeder Arbeitstag (auch Ü-Abbau) mit 7,50 Std. Soll; Urlaub, Feiertag und Krank teilen sich den Rest des Wochensolls. Daneben steht der Stand am Ende der Woche, wenn alles so bleibt wie eingetragen. Antippen öffnet die Überstunden in der Auswertung.'],
          ['≈ Arbeitstage','Eingetragene Tage zählen genau. Für Tage ohne Eintrag rechnet die App mit 5 Arbeitstagen pro Woche, ohne Feiertage und abzüglich deines noch nicht eingetragenen Urlaubs. Die Zahl sinkt mit jedem Arbeitstag um 1 und ändert sich sonst nur, wenn eine Woche anders aussieht als geplant (z. B. ein zusätzlicher freier Tag). Antippen zeigt die Rechnung je Jahr und die Annahmen.'],
@@ -1916,6 +1957,7 @@ function syncSection(){
    Bei jeder neuen Version: APP_VERSION erhöhen, oben in VERSIONEN einen Eintrag ergänzen und in sw.js den CACHE-Namen anpassen. */
 const ENTWICKLER='Christian Mättig', PARTNER='Claude (Anthropic)';
 const VERSIONEN=[
+  {v:'2.34', d:'31.12.2026', t:['„Gehe zu Datum“ öffnet jetzt einen eigenen Monatskalender mit der Schicht an jedem Tag (eingetragen oder wahrscheinlich). Vorher sprang die App auf dem iPhone sofort in die aktuelle Woche.']},
   {v:'2.33', d:'31.12.2026', t:['Woche: an noch leeren künftigen Tagen steht klein die wahrscheinliche Schicht (aus deinem Früh/Spät-Rhythmus)','Startseite: „Gehe zu Datum“ – springt in die Woche des Tages und zeigt, was eingetragen oder wahrscheinlich ist','Renten-Countdown korrigiert: am Monatsende (z. B. 31.12.) stand eine negative Tageszahl; außerdem „1 Tag“ statt „1 Tage“']},
   {v:'2.32', d:'30.12.2026', t:['Startseite: „Nächster freier Tag“ und „Nächster Urlaub“ öffnen jetzt die Woche, in der der Tag liegt – der Tag blinkt kurz auf. Vorher öffnete der freie Tag das Tag-Fenster und der Urlaub die zuletzt angesehene Woche.']},
   {v:'2.31', d:'28.12.2026', t:['Das Fenster im Stechuhr-Bild zeigt jetzt die Tageszeit: Sonne nach ihrem echten Stand, Dämmerung, nachts Mond (mit echter Mondphase) und Sterne','Dazu das aktuelle Wetter in Monheim: Wolken, Regen, Schnee (mit Schnee auf dem Fensterbrett), Nebel und Gewitter – ohne Internet passend zur Jahreszeit','Fenster antippen zeigt, was gerade zu sehen ist']},
@@ -2274,6 +2316,7 @@ const onClick=ev=>{
     case 'info': openInfo(); return;
     case 'atinfo': openArbeitstage(); return;
     case 'fenster': fensterInfo(); return;
+    case 'goto': openGoto(); return;
     case 'ueinfo': { zurueck=null; tab='ausw'; curYear=new Date().getFullYear(); UI.a_ue=true; render();
       const el=document.querySelector('[data-sec="a_ue"]'); if(el) el.scrollIntoView({block:'start'}); else scrollTo(0,0); return; }
     case 'syncnow': syncJetzt(true); return;
@@ -2356,6 +2399,10 @@ app.addEventListener('change',ev=>{
 
 const sheet=document.getElementById('sheet');
 sheet.addEventListener('click',ev=>{
+  const gz=ev.target.closest('[data-gz],[data-gzt]');
+  if(gz){ if(gz.dataset.gzt){ const s=gz.dataset.gzt; closeSheet(); geheZuTag(s,true); }
+    else { const n=+gz.dataset.gz; gzMon = n===0 ? new Date(new Date().getFullYear(),new Date().getMonth(),1) : new Date(gzMon.getFullYear(),gzMon.getMonth()+n,1); zeigeGoto(); }
+    return; }
   const wk=ev.target.closest('[data-wk]');
   if(wk){ merkeZurueck(); closeSheet(); curMon=monday(parse(wk.dataset.wk)); tab='woche'; render(); scrollTo(0,0); return; }
   const t=ev.target.closest('button'); if(!t) return;
@@ -2440,9 +2487,6 @@ let syZuletzt=0;
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && syAktiv() && SY.auto!==false && Date.now()-syZuletzt>15000){ syZuletzt=Date.now(); syncJetzt(false); } });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ setTimeout(checkPop,600); if(renderTag!==iso(new Date())) softRender(); else uhrStellen(); } });
 setInterval(()=>{ if(document.visibilityState!=='visible') return; if(renderTag!==iso(new Date())) softRender(); else uhrStellen(); },30000);
-/* Gehe zu Datum (Startseite) */
-document.addEventListener('change',ev=>{ if(ev.target && ev.target.id==='gotoDat' && ev.target.value) geheZuTag(ev.target.value, true); });
-document.addEventListener('click',ev=>{ if(ev.target && ev.target.id==='gotoDat' && typeof ev.target.showPicker==='function'){ try{ ev.target.showPicker(); }catch(e){} } });
 /* Neue Version auf GitHub? → Hinweis „Neue Version ist da – Jetzt laden“ */
 let upZuletzt=0;
 async function updateCheck(){
